@@ -220,7 +220,7 @@ Licences were read in the authors' repositories on 2026-12-21. `THIRD_PARTY_NOTI
 | 10 | `version` is SemVer, is absent from the catalog, and has an entry in `CHANGELOG.md`; README and `COMPATIBILITY.md` exist |
 | 11 | English only: no Cyrillic letters anywhere in the repository |
 | 12 | No DevDigest names or paths in `plugins/`: product name, product packages, package scope, shared-contracts folder. The marketplace name and the repository URL are allowed |
-| 13 | No absolute paths (drive letters, user home folders, file URLs) and no secrets (key and token patterns, private keys, `.env*` files) |
+| 13 | No absolute paths (drive letters, also as Git Bash and WSL write them, user home folders, file URLs) and no secrets (key and token patterns, private keys, `.env*` files) |
 | 14 | Every external skill is in `THIRD_PARTY_NOTICES.md` with a source and a licence; no leftovers (`node_modules`, `*-workspace`, `results/`, logs) |
 | 15 | If the tag `{plugin}--v{version}` already exists for the current version, the plugin folder equals the tagged one; otherwise "bump the version" |
 

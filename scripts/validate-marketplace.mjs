@@ -55,7 +55,13 @@ const PRODUCT_PATTERNS = [
   /(?<![\w/])server\/src\/(modules|adapters|platform|db)\//,
   /(?<![\w/])client\/src\/(app|components|lib|vendor)\//,
 ];
-const ABSOLUTE_PATHS = [/(?<![A-Za-z0-9])[A-Za-z]:[\\/](?![\\/])/, /(?<![\w.~/-])\/(Users|home)\/[\w.-]+/, /\bfile:\/\/\//];
+const ABSOLUTE_PATHS = [
+  /(?<![A-Za-z0-9])[A-Za-z]:[\\/](?![\\/])/,
+  /(?<![\w.~/-])\/(Users|home)\/[\w.-]+/,
+  // Git Bash, WSL and Cygwin write drive C as a folder. Other single letters are left alone: they start web routes (/u/42).
+  /(?<![\w.~/-])\/((mnt|cygdrive)\/)?[c-h]\/[\w.-]+/i,
+  /\bfile:\/\/\//,
+];
 const SECRETS = [
   /\bsk-[A-Za-z0-9_-]{20,}/, /\bgh[pousr]_[A-Za-z0-9]{30,}/, /\bgithub_pat_[A-Za-z0-9_]{30,}/, /\bAKIA[0-9A-Z]{16}\b/,
   /\bAIza[0-9A-Za-z_-]{35}\b/, /\bxox[abprs]-[0-9A-Za-z-]{10,}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/,

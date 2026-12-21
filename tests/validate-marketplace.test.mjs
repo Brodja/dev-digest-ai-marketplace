@@ -190,6 +190,13 @@ describe('more broken examples', () => {
   it('finds a missing component', () => hit({ [AGENT]: agent(REVIEWER, 'Load rules:nothing.') }, 7, /rules:nothing does not exist/));
   it('finds a missing hook script', () => hit({ 'plugins/flow/hooks/guard.mjs': null }, 8, /missing file/));
   it('finds a path of the source repository', () => hit({ [LAYERS]: `${BASE[LAYERS]}\nRead \`.claude/skills/zod/SKILL.md\`.\n` }, 8, /path of the source repository/));
+  it('finds an absolute path in the Git Bash and WSL style', () => {
+    for (const parts of [['', 'c', 'Users', 'me', 'notes.md'], ['', 'd', 'work', 'app'], ['', 'mnt', 'c', 'Users', 'me']]) {
+      hit({ 'NOTES.md': `Run cat "${parts.join('/')}" first.\n` }, 13, /absolute path/);
+    }
+  });
+  it('accepts web routes and links that start with one letter', () =>
+    assert.deepEqual(check({ 'NOTES.md': 'GET /u/42/orders, https://example.com/c/page, src/c/file.ts\n' }), []));
   it('finds a version in the catalog', () => hit({ '.claude-plugin/marketplace.json': BASE['.claude-plugin/marketplace.json'].replace('"name": "flow"', '"name": "flow", "version": "1.0.0"') }, 10, /has a version/));
   it('finds a leftover', () => hit({ 'plugins/flow/evals/results/run.json': '{}' }, 14, /leftover/));
   it('finds a notice for a skill that is not shipped', () => hit({ 'THIRD_PARTY_NOTICES.md': `${BASE['THIRD_PARTY_NOTICES.md']}\n## rules:gone\n` }, 14, /listed but not shipped/));
