@@ -67,7 +67,7 @@ Groups: **R** reusable · **P** project-specific · **O** optional integration �
 | **All** | Product name; the product's secrets file path (→ "`.env*` and files that look like credentials"); the note about `cd` and a version manager; `hooks:` in agent frontmatter; `.claude/...` paths; bare agent names (→ scoped); mentions of `doc-writer`, `pr-self-review` and a security reviewer that does not exist; rules for old plan and spec formats |
 | `researcher` | Package map and "look here first" table, cloned-repositories folder, sample paths in the report template → "read the repository's instructions first, then map it" |
 | `architecture-reviewer` | Checks on the shared contracts folder, error class, prompt assembly, UI kit and data hooks → "rules in the repository's architecture docs", then the generic checks: ring direction, contract placement, vendor types crossing a port, coupling. Input is our scope output **or** a plain `git diff -U0` |
-| `severity.md` | Moves into the `architecture-reviewer` prompt (§4). Drop the list of known failing tests, contract file path, product-only CRITICAL items and a verdict string that is not in English. Keep the scale, NEW/OLD, a generic closed catalog, the mapping per skill, the skeptic questions |
+| `severity.md` | Moves into the `architecture-reviewer` prompt (§4). Drop the list of known failing tests, contract file path, product-only CRITICAL items and a verdict string that is not in English. Keep the scale, NEW/OLD, a generic closed catalog, the skeptic questions, and the mapping for the sources this agent has: gate, repository documents, its two skills. The rows for other skills served `pr-self-review`, which is not shipped |
 | `spec-creator` | 4 MCP tools and `ToolSearch`; the package → folder table; test levels tied to product helpers. The spec template becomes part of the prompt |
 | `implementation-planner` | Command table per package, contracts-folder and migration commands, stack start scripts, dependency-gate command → "commands found in the project (§8)"; the routing table becomes part of the prompt |
 | `implementer` | Package names and package managers, do-not-touch list, gate condition → read from the project's instructions; "read SKILL.md by path" → Skill tool (§4) |
@@ -189,7 +189,7 @@ The agents get `Skill` already in the transfer commit, so the optimisation befor
 
 ## 10. External skills: source and licence
 
-Licences were read in the authors' repositories on 2026-12-21. `THIRD_PARTY_NOTICES.md` is added together with the skills and keeps the copyright line of each one.
+Licences were read in the authors' repositories on 2026-12-21. `plugins/engineering-standards/THIRD_PARTY_NOTICES.md` keeps the copyright line of each one. It lies in the plugin folder, not in the root, because only that folder is installed and MIT requires the notice in every copy.
 
 | Skill | Source | Licence | Note |
 |-------|--------|---------|------|
@@ -215,13 +215,13 @@ Licences were read in the authors' repositories on 2026-12-21. `THIRD_PARTY_NOTI
 | 5 | Every name in `tools` and `disallowedTools` is a known tool (an agent whose list resolves to nothing does not start); no `mcp__` tools |
 | 6 | Every entry in `skills:` exists, is scoped when it belongs to another plugin, that plugin is a declared dependency, and the skill can be preloaded |
 | 7 | Every `plugin:component` in the text exists; our agents are never called by a bare name |
-| 8 | `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_SKILL_DIR}` paths, relative links, imports and hook scripts resolve inside the same plugin; no `.claude/skills` or `.claude/agents` paths; no symlinks |
+| 8 | `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_SKILL_DIR}` paths, relative links, imports and hook scripts resolve inside the same plugin; no `.claude/skills` or `.claude/agents` paths, except as the source of a skill in `THIRD_PARTY_NOTICES.md`; no symlinks |
 | 9 | Skill `name` equals its folder; a description of at most 1,024 characters; no `allowed-tools` that grants writes or a shell, except a `Bash(...)` rule for a script of the plugin itself |
 | 10 | `version` is SemVer, is absent from the catalog, and has an entry in `CHANGELOG.md`; README and `COMPATIBILITY.md` exist |
 | 11 | English only: no Cyrillic letters anywhere in the repository |
-| 12 | No DevDigest names or paths in `plugins/`: product name, product packages, package scope, shared-contracts folder. The marketplace name and the repository URL are allowed |
-| 13 | No absolute paths (drive letters, user home folders, file URLs) and no secrets (key and token patterns, private keys, `.env*` files) |
-| 14 | Every external skill is in `THIRD_PARTY_NOTICES.md` with a source and a licence; no leftovers (`node_modules`, `*-workspace`, `results/`, logs) |
+| 12 | No DevDigest names or paths in `plugins/`: product name, product packages, package scope, shared-contracts folder. The marketplace name and the repository URL are allowed, and so is `THIRD_PARTY_NOTICES.md`, which must name the source of a skill |
+| 13 | No absolute paths (drive letters, also as Git Bash and WSL write them, user home folders, file URLs) and no secrets (key and token patterns, private keys, `.env*` files) |
+| 14 | Every external skill is in `THIRD_PARTY_NOTICES.md` of the same plugin with a source, a licence and a copyright line; no such file in the root; no leftovers (`node_modules`, `*-workspace`, `results/`, logs) |
 | 15 | If the tag `{plugin}--v{version}` already exists for the current version, the plugin folder equals the tagged one; otherwise "bump the version" |
 
 ## 12. Live probes
@@ -237,6 +237,18 @@ P1–P5 ran on 2026-12-21 with Claude Code 2.1.333 on Windows, on four stub plug
 | P5 | Is `Agent(research-tools:researcher)` read as an agent name? | `--agent sdd-engineering:spec-creator`, guard only logging | **Pass.** `researcher` ran; `Explore` was refused: "Available agents: research-tools:researcher" |
 | P6 | Do evals load dependencies? By default only the tested plugin is loaded | `claude plugin eval ./plugins/sdd-engineering --runs 1 --ablation none --max-cost-usd 1`, all four folders under `plugins:` in `prompt.md` | Not run yet: needs the real plugins. If it fails, test with `--plugin-dir` sessions |
 
+**Repeated on the real plugins** (2026-12-21, same version, main session on `haiku`, agents on `sonnet` from their frontmatter; a temporary NestJS repository whose folders are called `kitchen`, `hatch`, `pantry`, `window`):
+
+| Check | Result | Cost |
+|-------|--------|------|
+| P1: `architecture-reviewer` has the text of both skills | **Pass.** All 75 longer lines of both `SKILL.md` files (over 40 characters) are in the subagent's transcript, without a tool call that reads them; a third skill, as a control, is not there | In the next rows |
+| Diff with two violations | **Pass,** 2 of 2 runs: the database client in business logic is CRITICAL, the library type in a port is WARNING | $0.06, $0.05 |
+| The same diff, no architecture documents | **Pass.** Both found, both WARNING, "none found" in the report | $0.04 |
+| Clean diff | **Pass,** 2 of 2 runs: CLEAN | $0.04, $0.05 |
+| `researcher` on a question about code | **Pass.** Every cited line exists, file hashes unchanged | $0.07 |
+
+P2–P6 are still to be repeated: they need `sdd-engineering`.
+
 Also seen: installing `sdd-engineering` from git brought in its three dependencies from their tags (`1.0.0-<commit>`) with no errors. Not verified: the optional allow rule for the plugin cache, `Read(~/.claude/plugins/cache/dev-digest-ai-marketplace/**)`.
 
 ## 13. Decisions
@@ -246,5 +258,5 @@ Also seen: installing `sdd-engineering` from git brought in its three dependenci
 | `next-best-practices` | Not shipped |
 | Four skills of unknown origin (`mermaid-diagram`, `react-best-practices`, `react-testing-library`, `security`) | Shipped with a note: from the DevDigest starter (MIT, Copyright (c) 2026 Ivan Lapa), original source unknown |
 | Spec folder | `docs/specs/`, next to `docs/plans/` |
-| Licence | MIT for our files, copyright holder Brodja; third-party skills in `THIRD_PARTY_NOTICES.md` |
+| Licence | MIT for our files, copyright holder Brodja; third-party skills in `THIRD_PARTY_NOTICES.md` of the plugin that contains them |
 | Fixed eval scenario | The planner refuses a draft spec, and both agents ask questions. The prompt therefore contains the execution mode, the answers and an explicit approval; the main session, not a subagent, sets `Status: approved` |

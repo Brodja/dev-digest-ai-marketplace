@@ -12,7 +12,7 @@ change here as code that other people will run.
 | Hooks that approve calls, change settings or use the network | They would remove the user's control | Review |
 | `allowed-tools` with a free shell or free writes | The user is no longer asked | `npm run validate` |
 | Downloading and running code during installation or in a hook | Nobody has reviewed that code | Review |
-| Copied skills without a licence | We may not distribute them | `npm run validate` |
+| Copied skills without a licence, or without a notice in `plugins/<name>/THIRD_PARTY_NOTICES.md` | We may not distribute them | `npm run validate` |
 
 The validator finds known patterns only. A green check does not prove that a change is safe.
 

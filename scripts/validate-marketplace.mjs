@@ -55,14 +55,20 @@ const PRODUCT_PATTERNS = [
   /(?<![\w/])server\/src\/(modules|adapters|platform|db)\//,
   /(?<![\w/])client\/src\/(app|components|lib|vendor)\//,
 ];
-const ABSOLUTE_PATHS = [/(?<![A-Za-z0-9])[A-Za-z]:[\\/](?![\\/])/, /(?<![\w.~/-])\/(Users|home)\/[\w.-]+/, /\bfile:\/\/\//];
+const ABSOLUTE_PATHS = [
+  /(?<![A-Za-z0-9])[A-Za-z]:[\\/](?![\\/])/,
+  /(?<![\w.~/-])\/(Users|home)\/[\w.-]+/,
+  // Git Bash, WSL and Cygwin write drive C as a folder. Other single letters are left alone: they start web routes (/u/42).
+  /(?<![\w.~/-])\/((mnt|cygdrive)\/)?[c-h]\/[\w.-]+/i,
+  /\bfile:\/\/\//,
+];
 const SECRETS = [
   /\bsk-[A-Za-z0-9_-]{20,}/, /\bgh[pousr]_[A-Za-z0-9]{30,}/, /\bgithub_pat_[A-Za-z0-9_]{30,}/, /\bAKIA[0-9A-Z]{16}\b/,
   /\bAIza[0-9A-Za-z_-]{35}\b/, /\bxox[abprs]-[0-9A-Za-z-]{10,}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
 ];
 const LEFTOVER = /(^|\/)(node_modules|results|[^/]+-workspace)\/|\.log$/;
-const PLUGIN_DOCS = new Set(['README.md', 'CHANGELOG.md', 'COMPATIBILITY.md', '.claude-plugin/plugin.json']);
-const NOTICES = 'THIRD_PARTY_NOTICES.md';
+const NOTICES = 'THIRD_PARTY_NOTICES.md'; // in the plugin that contains the external skills: only that folder is installed
+const PLUGIN_DOCS = new Set(['README.md', 'CHANGELOG.md', 'COMPATIBILITY.md', NOTICES, '.claude-plugin/plugin.json']);
 
 // ------------------------------------------------------------------------------------------ versions
 
@@ -205,6 +211,8 @@ export function validate(root) {
   const fileSet = new Set(files);
   const dirSet = new Set(files.flatMap((f) => f.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))));
   const exists = (rel) => fileSet.has(rel) || dirSet.has(rel);
+  /** The notices of a plugin. They must name the source of a skill, so product names and source paths are allowed there. */
+  const isNotices = (f) => /^plugins\/[^/]+\/([^/]+)$/.exec(f)?.[1] === NOTICES;
 
   const cache = new Map();
   /** File text with LF line ends; null for a binary file, a link or a missing file. */
@@ -372,7 +380,7 @@ export function validate(root) {
   const scoped = pluginNames.length ? new RegExp(`(?<![\\w.-])(${pluginNames.join('|')}):([a-z][a-z0-9-]*)`, 'g') : null;
   const eachLine = (rel, fn) => (read(rel) ?? '').split('\n').forEach((l, i) => fn(l, i + 1));
   for (const p of plugins.values()) {
-    for (const f of p.files.filter((x) => !x.endsWith('/CHANGELOG.md'))) {
+    for (const f of p.files.filter((x) => !x.endsWith('/CHANGELOG.md') && !isNotices(x))) { // check 14 reads the notices
       eachLine(f, (l, n) => {
         for (const [ref, owner, component] of l.matchAll(scoped)) {
           const target = plugins.get(owner);
@@ -414,7 +422,7 @@ export function validate(root) {
           else need(f, n, shown, variable === 'CLAUDE_SKILL_DIR' ? skillDir : p.dir, target || '.');
         }
         const local = /(?:^|[^\w])(\.claude\/(?:skills|agents|hooks)\/[\w./-]*)/.exec(l);
-        if (local) report(8, f, n, `${local[1]} is a path of the source repository`, 'use a scoped name, ${CLAUDE_PLUGIN_ROOT} or ${CLAUDE_SKILL_DIR}');
+        if (local && !isNotices(f)) report(8, f, n, `${local[1]} is a path of the source repository`, 'use a scoped name, ${CLAUDE_PLUGIN_ROOT} or ${CLAUDE_SKILL_DIR}');
         if (/\.(mjs|cjs|js)$/.test(f)) {
           for (const m of l.matchAll(/(?:\bfrom|\bimport|\brequire\s*\(|\bimport\s*\()\s*['"](\.{1,2}\/[^'"]+)['"]/g)) need(f, n, m[1], path.posix.dirname(f), m[1]);
         }
@@ -481,7 +489,7 @@ export function validate(root) {
     if (f.startsWith('plugins/') && PRODUCT_PATTERNS.some((re) => re.test(strip(f)))) report(12, f, 1, 'the path has a product name', 'rename the file');
     eachLine(f, (l, n) => {
       if (/[\u0400-\u04FF]/.test(l)) report(11, f, n, 'Cyrillic text', 'translate it into English');
-      if (f.startsWith('plugins/')) {
+      if (f.startsWith('plugins/') && !isNotices(f)) {
         for (const re of PRODUCT_PATTERNS) {
           const m = re.exec(strip(l));
           if (m) report(12, f, n, `product name or path "${m[0]}"`, 'describe the role instead, or take the value from the project the plugin runs in');
@@ -493,23 +501,25 @@ export function validate(root) {
   }
 
   // ---- 14. licences and leftovers
-  const notices = parseNotices(read(NOTICES) ?? '');
+  if (fileSet.has(NOTICES)) report(14, NOTICES, 1, 'the notices lie in the root of the repository, so they are not installed with a plugin', `move them to plugins/<name>/${NOTICES} of the plugin that contains the skills`);
   for (const p of plugins.values()) {
+    const noticesFile = `${p.dir}/${NOTICES}`;
+    const notices = parseNotices(read(noticesFile) ?? '');
     const own = Array.isArray(p.manifest.metadata?.ownSkills) ? p.manifest.metadata.ownSkills : [];
     for (const name of own.filter((s) => !p.skills.has(s))) report(14, p.manifestFile, lineOf(p.manifestFile, `"${name}"`), `metadata.ownSkills names "${name}", which does not exist`, 'remove it from the list');
     for (const [name, s] of p.skills) {
       const notice = notices.get(`${p.name}:${name}`);
       if (own.includes(name)) {
-        if (notice) report(14, NOTICES, notice.line, `${p.name}:${name} is listed as third-party and as our own`, `keep it either here or in metadata.ownSkills of ${p.manifestFile}`);
+        if (notice) report(14, noticesFile, notice.line, `${p.name}:${name} is listed as third-party and as our own`, `keep it either here or in metadata.ownSkills of ${p.manifestFile}`);
         continue;
       }
-      if (!notice) report(14, s.file, 1, `${p.name}:${name} has no licence notice`, `add "## ${p.name}:${name}" with Source, Licence and Copyright to ${NOTICES}; for our own skill add it to metadata.ownSkills`);
-      else for (const key of ['Source', 'Licence', 'Copyright']) if (!notice.fields.has(key)) report(14, NOTICES, notice.line, `the notice of ${p.name}:${name} has no "${key}"`, `add "- ${key}: …"`);
+      if (!notice) report(14, s.file, 1, `${p.name}:${name} has no licence notice`, `add "## ${p.name}:${name}" with Source, Licence and Copyright to ${noticesFile}; for our own skill add it to metadata.ownSkills`);
+      else for (const key of ['Source', 'Licence', 'Copyright']) if (!notice.fields.has(key)) report(14, noticesFile, notice.line, `the notice of ${p.name}:${name} has no "${key}"`, `add "- ${key}: …"`);
     }
-  }
-  for (const [ref, notice] of notices) {
-    const [owner, name] = ref.split(':');
-    if (!plugins.get(owner)?.skills.has(name)) report(14, NOTICES, notice.line, `${ref} is listed but not shipped`, 'remove the section or correct the name');
+    for (const [ref, notice] of notices) {
+      const [owner, name] = ref.split(':');
+      if (owner !== p.name || !p.skills.has(name)) report(14, noticesFile, notice.line, `${ref} is listed but not shipped in this plugin`, 'remove the section, correct the name, or move it to the plugin that contains the skill');
+    }
   }
   for (const f of files) if (LEFTOVER.test(f)) report(14, f, 1, 'a leftover of a local run', 'delete it and add it to .gitignore');
 

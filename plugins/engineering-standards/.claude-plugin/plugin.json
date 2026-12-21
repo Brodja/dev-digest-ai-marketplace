@@ -17,5 +17,11 @@
     "fastify",
     "react",
     "testing"
-  ]
+  ],
+  "metadata": {
+    "ownSkills": [
+      "onion-architecture",
+      "frontend-architecture"
+    ]
+  }
 }

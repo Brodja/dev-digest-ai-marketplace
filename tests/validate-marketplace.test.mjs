@@ -33,7 +33,7 @@ const BASE = {
     name: 'sample-market', description: 'Sample', owner: { name: 'Owner' },
     plugins: [{ name: 'rules', source: './plugins/rules' }, { name: 'flow', source: './plugins/flow' }],
   }, null, 2),
-  'THIRD_PARTY_NOTICES.md': '# Notices\n\n## rules:schema\n\n- Source: https://example.com/schema\n- Licence: MIT\n- Copyright: (c) 2026 Someone\n',
+  'plugins/rules/THIRD_PARTY_NOTICES.md': '# Notices\n\n## rules:schema\n\n- Source: https://example.com/schema\n- Licence: MIT\n- Copyright: (c) 2026 Someone\n',
   ...docs('rules'),
   'plugins/rules/.claude-plugin/plugin.json': manifest('rules', { metadata: { ownSkills: ['layers'] } }),
   'plugins/rules/skills/layers/SKILL.md': '---\nname: layers\ndescription: Layer rules.\n---\n\nSee [detail](references/detail.md).\n',
@@ -78,6 +78,7 @@ const FLOW = 'plugins/flow/.claude-plugin/plugin.json';
 const RULES = 'plugins/rules/.claude-plugin/plugin.json';
 const AGENT = 'plugins/flow/agents/reviewer.md';
 const LAYERS = 'plugins/rules/skills/layers/SKILL.md';
+const NOTICES = 'plugins/rules/THIRD_PARTY_NOTICES.md';
 const cyrillic = String.fromCharCode(0x043f, 0x043b, 0x0430, 0x043d);
 const token = ['gh', 'p_', 'a1B2'.repeat(9)].join('');
 const absolute = ['C:', 'work', 'file.md'].join('\\');
@@ -151,8 +152,8 @@ const EXAMPLES = {
     at: ['NOTES.md', 1, /looks like a secret/],
   },
   14: {
-    green: ['an external skill with a complete notice', {}],
-    red: ['an external skill without a notice', { 'THIRD_PARTY_NOTICES.md': null }],
+    green: ['an external skill with a complete notice in its own plugin', {}],
+    red: ['an external skill whose plugin has no notices file', { [NOTICES]: null }],
     at: ['plugins/rules/skills/schema/SKILL.md', 1, /rules:schema has no licence notice/],
   },
   15: {
@@ -190,9 +191,32 @@ describe('more broken examples', () => {
   it('finds a missing component', () => hit({ [AGENT]: agent(REVIEWER, 'Load rules:nothing.') }, 7, /rules:nothing does not exist/));
   it('finds a missing hook script', () => hit({ 'plugins/flow/hooks/guard.mjs': null }, 8, /missing file/));
   it('finds a path of the source repository', () => hit({ [LAYERS]: `${BASE[LAYERS]}\nRead \`.claude/skills/zod/SKILL.md\`.\n` }, 8, /path of the source repository/));
+  it('finds an absolute path in the Git Bash and WSL style', () => {
+    for (const parts of [['', 'c', 'Users', 'me', 'notes.md'], ['', 'd', 'work', 'app'], ['', 'mnt', 'c', 'Users', 'me']]) {
+      hit({ 'NOTES.md': `Run cat "${parts.join('/')}" first.\n` }, 13, /absolute path/);
+    }
+  });
+  it('accepts web routes and links that start with one letter', () =>
+    assert.deepEqual(check({ 'NOTES.md': 'GET /u/42/orders, https://example.com/c/page, src/c/file.ts\n' }), []));
   it('finds a version in the catalog', () => hit({ '.claude-plugin/marketplace.json': BASE['.claude-plugin/marketplace.json'].replace('"name": "flow"', '"name": "flow", "version": "1.0.0"') }, 10, /has a version/));
   it('finds a leftover', () => hit({ 'plugins/flow/evals/results/run.json': '{}' }, 14, /leftover/));
-  it('finds a notice for a skill that is not shipped', () => hit({ 'THIRD_PARTY_NOTICES.md': `${BASE['THIRD_PARTY_NOTICES.md']}\n## rules:gone\n` }, 14, /listed but not shipped/));
+  it('finds a notice for a skill that is not shipped', () => hit({ [NOTICES]: `${BASE[NOTICES]}\n## rules:gone\n` }, 14, /listed but not shipped/));
+  it('finds notices in the root, also next to a correct copy', () => {
+    const moved = check({ [NOTICES]: null, 'THIRD_PARTY_NOTICES.md': BASE[NOTICES] });
+    assert.deepEqual(moved.map((p) => [p.check, p.file]), [[14, 'plugins/rules/skills/schema/SKILL.md'], [14, 'THIRD_PARTY_NOTICES.md']]);
+    const copied = check({ 'THIRD_PARTY_NOTICES.md': BASE[NOTICES] });
+    assert.deepEqual(copied.map((p) => [p.check, p.file]), [[14, 'THIRD_PARTY_NOTICES.md']]);
+    assert.match(copied[0].message, /root of the repository/);
+  });
+  it('finds a notice that lies in another plugin', () => {
+    const problems = check({ [NOTICES]: null, 'plugins/flow/THIRD_PARTY_NOTICES.md': BASE[NOTICES] });
+    assert.deepEqual(problems.map((p) => [p.check, p.file]), [[14, 'plugins/flow/THIRD_PARTY_NOTICES.md'], [14, 'plugins/rules/skills/schema/SKILL.md']]);
+  });
+  it('lets the notices name the source of a skill, but still checks their links', () => {
+    const source = BASE[NOTICES].replace('https://example.com/schema', 'https://example.com/dev-digest (`.claude/skills/schema`)');
+    assert.deepEqual(check({ [NOTICES]: source }), []);
+    hit({ [NOTICES]: `${source}\nSee [licence](../../LICENSE).\n` }, 8, /leaves the plugin folder/);
+  });
   it('reports broken JSON instead of crashing', () => hit({ [FLOW]: '{ "name": ' }, 1, /not valid JSON/));
   it('accepts the stable branch, where only the catalog name differs', () =>
     assert.deepEqual(check({ '.claude-plugin/marketplace.json': BASE['.claude-plugin/marketplace.json'].replace('sample-market', 'sample-market-stable') }), []));

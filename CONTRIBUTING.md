@@ -15,6 +15,7 @@ Everything you need to prepare a pull request is on this page. If something is m
 | `plugins/<name>/README.md`, `CHANGELOG.md`, `COMPATIBILITY.md` | Required documents of every plugin |
 | `scripts/validate-marketplace.mjs` | Our checks on top of `claude plugin validate` |
 | `tests/` | Tests of the repository scripts; they are not installed with a plugin |
+| `plugins/<name>/THIRD_PARTY_NOTICES.md` | Source, licence and our changes for every external skill of this plugin |
 | `docs/` | Rules and design; start with [PLUGIN-GUIDELINES.md](docs/PLUGIN-GUIDELINES.md) |
 
 ## Change an existing plugin
@@ -56,7 +57,9 @@ Never put a credential into a manifest.
 
 ## External skills
 
-Copy a skill only if its author's repository has a licence that allows it. Record it in `THIRD_PARTY_NOTICES.md` (created with the first such skill):
+Copy a skill only if its author's repository has a licence that allows it. Record it in `THIRD_PARTY_NOTICES.md` of the plugin
+that contains it, for example [the one of engineering-standards](plugins/engineering-standards/THIRD_PARTY_NOTICES.md). Only the plugin folder is
+installed, so a file in the root of the repository would not reach the user:
 
 ```markdown
 ## engineering-standards:<skill>
@@ -64,7 +67,10 @@ Copy a skill only if its author's repository has a licence that allows it. Recor
 - Source: https://github.com/<owner>/<repository>
 - Licence: MIT
 - Copyright: Copyright (c) <year> <holder>
+- Changes: <what we changed in the text, or leave the line out>
 ```
+
+Commit the unchanged copy first and our changes separately, so that the difference stays visible.
 
 ## Checks
 

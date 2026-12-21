@@ -1,16 +1,15 @@
 # dev-digest-ai-marketplace
 
 A marketplace of Claude Code plugins for spec-driven development. **Status: in development, nothing is released yet.**
-The catalog and the checks are ready; the components are being added.
 
-| Plugin | Purpose | Depends on (from 1.0.0) |
-|--------|---------|--------------------------|
-| [`engineering-standards`](plugins/engineering-standards/README.md) | Shared engineering skills | — |
-| [`research-tools`](plugins/research-tools/README.md) | A read-only research agent | — |
-| [`architecture-review`](plugins/architecture-review/README.md) | A read-only architecture reviewer | `engineering-standards` |
-| [`sdd-engineering`](plugins/sdd-engineering/README.md) | The workflow: spec → plan → code → tests → review → retrospective | the other three |
+| Plugin | Purpose | Depends on | Status |
+|--------|---------|------------|--------|
+| [`engineering-standards`](plugins/engineering-standards/README.md) | Ten shared engineering skills | — | Contents ready, not released |
+| [`research-tools`](plugins/research-tools/README.md) | A read-only research agent | — | Contents ready, not released |
+| [`architecture-review`](plugins/architecture-review/README.md) | A read-only architecture reviewer | `engineering-standards` | Agent ready, evals planned, not released |
+| [`sdd-engineering`](plugins/sdd-engineering/README.md) | The workflow: spec → plan → code → tests → review → retrospective | the other three (planned) | Empty: components are not added yet |
 
-The components are extracted from the [DevDigest](https://github.com/Brodja/dev-digest) project and made independent of it.
+"Contents ready" means that you can try the plugin from a clone, as shown [below](#work-on-the-plugins). The components are extracted from the [DevDigest](https://github.com/Brodja/dev-digest) project and made independent of it.
 
 ## Install
 
@@ -51,4 +50,4 @@ Planned, not here yet: a catalog site with its specification, a cost baseline, r
 
 ## Licence
 
-[MIT](LICENSE). External skills will keep their own licences, listed in `THIRD_PARTY_NOTICES.md` when they are added.
+[MIT](LICENSE). External skills keep their own licences: [THIRD_PARTY_NOTICES.md](plugins/engineering-standards/THIRD_PARTY_NOTICES.md) of `engineering-standards`.
