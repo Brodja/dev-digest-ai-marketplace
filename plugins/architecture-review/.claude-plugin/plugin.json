@@ -15,5 +15,11 @@
     "review",
     "read-only",
     "agent"
+  ],
+  "dependencies": [
+    {
+      "name": "engineering-standards",
+      "version": "^1.0.0"
+    }
   ]
 }
