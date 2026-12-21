@@ -1,44 +1,36 @@
 #!/usr/bin/env node
-// /run-plan checks: typecheck and vitest with compact output, classified NEW/OLD against one baseline,
-// plus the changed-file bookkeeping the orchestrator and the agents share. Node builtins only.
+// run-plan checks: typecheck, lint and tests of the project with compact output, classified NEW or OLD against one
+// baseline, plus the changed-file bookkeeping that the orchestrator and the agents share.
 //
-//   node .claude/skills/run-plan/scripts/checks.mjs <command> (--plan <plan.md> | --run <id>) [options]
+//   node "${CLAUDE_SKILL_DIR}/scripts/checks.mjs" <command> (--plan <plan.md> | --run <id>) [options]
 //
-//   baseline [--packages a,b] [--it]   typecheck + unit tests of the packages → .run-plan/<id>/baseline.json
-//   related  (--tasks T1,T2 | --files <f…> | --changed | --delta) [--it]
-//                                      per package: typecheck + `vitest related` on the changed files
-//   full     [--packages a,b] [--it]   per package: typecheck + the whole unit suite, then the plan's other §9
-//                                      checks (read-only git diffs, depcruise, check-type H items) — fresh §9 evidence;
-//                                      a §9 line it does not run is a NOT RUN line with the reason
-//                                      (packages without --packages: the tasks' Owns + the suites §9 names)
-//   changed                            files changed since the run started (minus the files dirty at start)
-//   owns     [--tasks T1,T2] [--allow-tests]   changed files no task's Owns covers (exit 1 if any);
-//                                      --allow-tests also lets test paths and <package>/INSIGHTS.md through
+//   baseline [--packages a,b]          every check of the packages → .run-plan/<id>/baseline.json
+//   related  (--tasks T1,T2 | --files <f…> | --changed | --delta)
+//                                      per package: typecheck + the tests related to the changed files
+//   full     [--packages a,b] [--it]   every check of the packages, then the plan's other §9 checks: fresh evidence.
+//                                      A §9 line that does not run is a NOT RUN line with the reason
+//   changed                            files changed since the run started (without the files dirty at the start)
+//   owns     [--tasks T1,T2] [--allow-tests]   changed files that no task's Owns covers (exit 1 if any); --allow-tests
+//                                      also lets test paths and existing INSIGHTS.md files through
 //   snapshot                           content hashes of the changed files → snapshots/<n>.json
 //   delta                              files changed since the last snapshot
 //
-// The whole output of every run goes to .run-plan/<id>/logs/; the console gets one line per check and up
-// to five NEW failures. `--it` adds the server's Postgres integration tests (Docker); without it they are
-// excluded. Packages run from their own folder (spawn cwd, not a shell `cd`, which breaks fnm in Bash).
-// Exit 0 = no NEW or unclassified failure, nothing untraced · 1 = there is · 2 = usage or setup error.
+// Packages and commands come from the project (scripts/project.mjs), without --packages from the plan. §9 commands run
+// only from an allowlist (commands.mjs). Nothing is ever installed. Files are compared before and after every check: a
+// check that changed files is a FAIL. The full output goes to .run-plan/<id>/logs/.
+// Exit 0 = no NEW or unclassified failure, nothing untraced · 1 = there is · 2 = usage or setup error (a tool is missing).
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ownedBy, untraced, planPackages, uncoveredSuites, normPath } from './plan.mjs';
-import { parseVitestJson, parseTsc, classify, formatCheck, diffSnapshots, judgeCheck, formatExtra } from './results.mjs';
-import { ROOT, rel, git, loadPlan, runDir, readJson, writeJson, die as dieWith } from './io.mjs';
+import { brokenScripts, checkOf, dependentsOf, describeCheck, findPackages, KINDS, packageAt, providerOf, scriptCheck } from '../../../scripts/project.mjs';
+import { isDoc, isTestPath, normPath } from '../../../scripts/paths.mjs';
+import { ownedBy, untraced, planPackages, uncoveredSuites } from './plan.mjs';
+import { classify, diffSnapshots, failuresOf, formatCheck, formatExtra, judgeCheck, logName, logText, parseTestJson, scriptOutput } from './results.mjs';
+import { ROOT, PROJECT, rel, git, loadPlan, locate, runDir, readJson, writeJson, dirtyPaths, hashes, die as dieWith, main } from './io.mjs';
 
 const die = (msg) => dieWith('checks', msg);
-
-const PACKAGES = {
-  'reviewer-core': { pm: 'npm', tests: true },
-  server: { pm: 'pnpm', tests: true },
-  client: { pm: 'pnpm', tests: true },
-  'mcp-server': { pm: 'pnpm', tests: true },
-  'agent-runner': { pm: 'pnpm', tests: true },
-  e2e: { pm: 'npm', tests: false },
-};
-const ORDER = Object.keys(PACKAGES);
+const TIMEOUT = 15 * 60_000;
+const CACHE_FILE = /(\.tsbuildinfo|(^|\/)\.eslintcache)$/; // a tool's own cache is not a change of the project
 
 // ------------------------------------------------------------------------------------ arguments
 
@@ -47,11 +39,8 @@ function parseArgs(argv) {
   const opts = { files: [] };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
-    if (['--plan', '--run', '--packages', '--tasks'].includes(a)) {
-      opts[a.slice(2)] = rest[++i] ?? die(`${a} needs a value`);
-    } else if (a === '--files') {
-      while (rest[i + 1] && !rest[i + 1].startsWith('--')) opts.files.push(rest[++i]);
-    } else if (a === '--changed') opts.changed = true;
+    if (['--plan', '--run', '--packages', '--tasks'].includes(a)) opts[a.slice(2)] = rest[++i] ?? die(`${a} needs a value`);
+    else if (a === '--files') { while (rest[i + 1] && !rest[i + 1].startsWith('--')) opts.files.push(rest[++i]); } else if (a === '--changed') opts.changed = true;
     else if (a === '--delta') opts.delta = true;
     else if (a === '--it') opts.it = true;
     else if (a === '--allow-tests') opts.allowTests = true;
@@ -67,22 +56,28 @@ function context(opts) {
   const dir = runDir(id);
   fs.mkdirSync(path.join(dir, 'logs'), { recursive: true });
   const state = readJson(path.join(dir, 'state.json'), {});
-  return { id, dir, plan: loaded?.plan ?? null, state, it: !!(opts.it || state.it) };
+  return { id, dir, plan: loaded?.plan ?? null, state, it: !!(opts.it || state.it), baseline: readJson(path.join(dir, 'baseline.json')) };
 }
 
 const list = (v) => v.split(',').map((s) => s.trim()).filter(Boolean);
+const pkgOf = (dir) => PROJECT().packages.find((p) => p.dir === dir);
+const known = () => PROJECT().packages.map((p) => (p.name && p.dir !== '.' ? `${p.dir} (${p.name})` : p.dir)).join(', ');
 
 function tasksOf(ctx, ids) {
   if (!ctx.plan) die('--tasks needs --plan');
   return list(ids).map((id) => ctx.plan.tasks.find((t) => t.id === id) ?? die(`no task ${id} in the plan`));
 }
 
-/** --packages, else the packages of the state file and of the plan (its Owns and the suites §9 names). */
+/** --packages (folders or names), else the packages of the state file and of the plan (its Owns and the checks §9 names). */
 function packagesFor(ctx, opts) {
-  const pkgs = opts.packages ? list(opts.packages) : [...(ctx.state.packages ?? []), ...(ctx.plan ? planPackages(ctx.plan) : [])];
-  if (!pkgs.length) die('no packages — pass --packages a,b');
-  for (const p of pkgs) if (!PACKAGES[p]) die(`unknown package '${p}' (known: ${ORDER.join(', ')})`);
-  return ORDER.filter((p) => pkgs.includes(p));
+  const project = PROJECT();
+  const wanted = opts.packages
+    ? list(opts.packages).flatMap((ref) => { const f = findPackages(project, ref); return f.length ? f.map((p) => p.dir) : die(`unknown package '${ref}' (known: ${known()})`); })
+    : [...(ctx.state.packages ?? []), ...(ctx.plan ? planPackages(ctx.plan) : [])];
+  const dirs = project.packages.map((p) => p.dir).filter((d) => wanted.includes(d));
+  if (!dirs.length && !project.packages[0].manifest) return ['.']; // no package.json: its checks are listed as NOT FOUND
+  if (!dirs.length) die(`the plan touches no package — pass --packages a,b (known: ${known()})`);
+  return dirs;
 }
 
 // ------------------------------------------------------------------------------------ changed files
@@ -90,20 +85,10 @@ function packagesFor(ctx, opts) {
 /** Files changed since the run started (tracked diff + untracked), minus the files dirty at start. */
 function changedFiles(ctx) {
   const base = ctx.state.startSha ?? 'HEAD';
-  const tracked = git(['-c', 'core.quotePath=false', 'diff', '--name-only', '-z', base]).split('\0');
+  const tracked = git(['-c', 'core.quotePath=false', 'diff', '--name-only', '--no-ext-diff', '-z', base]).split('\0');
   const untrackedFiles = git(['-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard', '-z']).split('\0');
   const skip = new Set(ctx.state.dirtyAtStart ?? []);
   return [...new Set([...tracked, ...untrackedFiles])].filter((p) => p && !skip.has(p) && !p.startsWith('.run-plan/')).sort();
-}
-
-function hashes(files) {
-  const existing = files.filter((f) => fs.existsSync(path.join(ROOT, f)));
-  const out = Object.fromEntries(files.map((f) => [f, 'deleted']));
-  if (existing.length) {
-    const lines = git(['hash-object', '--stdin-paths'], { input: existing.join('\n') }).trim().split('\n');
-    existing.forEach((f, i) => { out[f] = lines[i]; });
-  }
-  return out;
 }
 
 const snapshotsDir = (ctx) => path.join(ctx.dir, 'snapshots');
@@ -122,225 +107,297 @@ function deltaFiles(ctx) {
   return { n: prev.n, ...d, all: [...d.changed, ...d.added, ...d.removed].sort() };
 }
 
-// ------------------------------------------------------------------------------------ runners
+// ------------------------------------------------------------------------------------ running
 
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
 
-function runTypecheck(ctx, pkg, tag) {
-  const pnpm = PACKAGES[pkg].pm === 'pnpm';
-  const label = pnpm ? `pnpm -C ${pkg} typecheck` : `npm --prefix ${pkg} run typecheck`;
-  const r = spawnSync(pnpm ? 'pnpm typecheck' : 'npm run typecheck', {
-    cwd: path.join(ROOT, pkg), shell: true, encoding: 'utf8', maxBuffer: 256 << 20,
-  });
-  const output = `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}`;
-  const log = path.join(ctx.dir, 'logs', `${tag}-${pkg}-typecheck.log`);
-  fs.writeFileSync(log, `$ ${label}\n${output}`);
-  const exit = r.status ?? 1;
-  let failures = parseTsc(output);
-  if (exit !== 0 && failures.length === 0) {
-    failures = [{ key: `${pkg}: typecheck did not run`, where: '', message: `exit ${exit}, no tsc error lines — ${rel(log)}` }];
-  }
-  return { pkg, kind: 'typecheck', label, exit, failures, summary: `${failures.length} error${failures.length === 1 ? '' : 's'}`, log: rel(log) };
+/** Environment of every check: no colours, no watch mode, and nothing is downloaded behind our back. */
+function childEnv(extra = {}) {
+  const env = { ...process.env, CI: process.env.CI || '1', NO_COLOR: '1', npm_config_yes: 'false', ...extra };
+  delete env.FORCE_COLOR; // some tools read its mere presence as "colours on"
+  return env;
+}
+// pnpm may install missing dependencies before it runs a script; both names, for its older and newer versions.
+const PNPM_ENV = { npm_config_verify_deps_before_run: 'false', pnpm_config_verify_deps_before_run: 'false' };
+
+function run(command, args, { cwd, env, shell = false }) {
+  const opts = { cwd, env: childEnv(env), encoding: 'utf8', maxBuffer: 256 << 20, timeout: TIMEOUT, stdio: ['ignore', 'pipe', 'pipe'] };
+  const r = shell ? spawnSync([command, ...args].join(' '), { ...opts, shell: true }) : spawnSync(command, args, opts);
+  const late = r.error?.code === 'ETIMEDOUT' ? `\nstopped after ${TIMEOUT / 60_000} minutes` : r.error ? `\n${r.error.message}` : '';
+  return { exit: r.status ?? (late ? 124 : 1), stdout: (r.stdout ?? '').replace(/\r/g, ''), stderr: `${(r.stderr ?? '').replace(/\r/g, '')}${late}` };
 }
 
-function runVitest(ctx, pkg, tag, { files = null, it = false } = {}) {
-  const cwd = path.join(ROOT, pkg);
-  const bin = path.join(cwd, 'node_modules', 'vitest', 'vitest.mjs');
-  const pnpm = PACKAGES[pkg].pm === 'pnpm';
-  const args = files ? ['related', '--run', '--passWithNoTests'] : ['run'];
-  if (pkg === 'server' && !it) args.push('--exclude', '**/*.it.test.ts');
-  const label = `${pnpm ? `pnpm -C ${pkg} exec` : `npm --prefix ${pkg} exec`} vitest ${args.join(' ')}${files ? ` <${files.length} file${files.length === 1 ? '' : 's'}>` : ''}`;
-  if (!fs.existsSync(bin)) {
-    const failures = [{ key: `${pkg}: vitest not installed`, where: '', message: `${rel(bin)} missing — install the package first` }];
-    return { pkg, kind: 'vitest', label, exit: 2, failures, summary: 'not run', log: '' };
-  }
-  const json = path.join(ctx.dir, 'logs', `${tag}-${pkg}-vitest.json`);
-  const log = path.join(ctx.dir, 'logs', `${tag}-${pkg}-vitest.log`);
-  args.push('--reporter=default', '--reporter=json', `--outputFile.json=${json}`, ...(files ?? []));
-  const r = spawnSync(process.execPath, [bin, ...args], {
-    cwd, encoding: 'utf8', maxBuffer: 256 << 20, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
+/** A script through the package manager. On Windows that is a .cmd file, which needs a shell: names and arguments are vetted. */
+function runScript(pkg, script, args = []) {
+  if (![script, ...args].every((a) => /^[\w@+=:,./\\*?-]+$/.test(a))) return { exit: 1, stdout: '', stderr: `the name of script '${script}' cannot be passed safely` };
+  const tail = args.length && pkg.pm === 'npm' ? ['--', ...args] : args;
+  return run(pkg.pm, ['run', script, ...tail], { cwd: path.join(ROOT(), pkg.dir), env: pkg.pm === 'pnpm' ? PNPM_ENV : {}, shell: process.platform === 'win32' });
+}
+
+const fingerprint = () => hashes(dirtyPaths());
+
+/** Run `fn` and list the project files it changed: git status and content hashes before and after. */
+function guarded(ctx, fn) {
+  const before = ctx.print ?? fingerprint();
+  const out = fn();
+  ctx.print = fingerprint();
+  const d = diffSnapshots(before, ctx.print);
+  return { ...out, changed: [...d.changed, ...d.added, ...d.removed].filter((p) => !CACHE_FILE.test(p) && !ctx.foreign(p)).sort() };
+}
+
+const RUNNER_ARGS = {
+  vitest: {
+    all: (c) => ['run', ...c.flags, ...c.filters], related: (c, files) => ['related', '--run', ...c.flags, ...files],
+    report: (json) => ['--passWithNoTests', '--reporter=default', '--reporter=json', `--outputFile.json=${json}`],
+  },
+  jest: {
+    all: (c) => [...c.flags, ...c.filters], related: (c, files) => [...c.flags, '--findRelatedTests', ...files],
+    report: (json) => ['--ci', '--json', `--outputFile=${json}`, '--passWithNoTests'],
+  },
+};
+
+/** One check of one package. `files`: only the tests related to them (relative to the package that provides the check). */
+function runCheck(ctx, { by, kind, files }, tag) {
+  const check = checkOf(PROJECT(), by, kind);
+  const row = { pkg: by.dir, kind, failures: [], changed: [], label: describeCheck(by, check), note: check.note };
+  if (check.state !== 'ok') return { ...row, state: check.state, reason: check.reason, offer: check.offer, setup: check.setup };
+  if (kind === 'test' && check.runner === 'other' && check.knownTool && !check.testFiles) return { ...row, state: 'NO TESTS', reason: `no test files for ${check.tool}` };
+
+  const cwd = path.join(ROOT(), by.dir);
+  const at = (ext) => path.join(ctx.dir, 'logs', logName({ tag, pkg: by.dir, kind, ext }));
+  const runner = RUNNER_ARGS[check.runner];
+  // Windows allows about 32,000 characters in a command line; with more files than that the whole suite runs.
+  const some = files && files.join(' ').length < 24_000 ? files : null;
+  const r = guarded(ctx, () => {
+    if (check.runs) {
+      const parts = check.runs.map((args) => run(process.execPath, [check.bin, ...args], { cwd }));
+      return { exit: parts.find((p) => p.exit !== 0)?.exit ?? 0, stdout: parts.map((p) => p.stdout).join(''), stderr: parts.map((p) => p.stderr).join('') };
+    }
+    if (!runner) return runScript(by, check.script);
+    const json = at('json');
+    if (check.viaScript && !some) return runScript(by, check.script, runner.report(normPath(path.relative(cwd, json))));
+    const args = some ? runner.related(check, some) : runner.all(check);
+    return run(process.execPath, [...check.nodeArgs, check.bin, ...args, ...runner.report(json)], { cwd, env: check.env });
   });
-  fs.writeFileSync(log, `$ ${label}\n${files ? `files: ${files.join(' ')}\n` : ''}${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}`);
-  const exit = r.status ?? 1;
-  const report = readJson(json);
-  if (!report) {
-    if (exit === 0) return { pkg, kind: 'vitest', label, exit, failures: [], summary: files ? 'no related tests' : 'no tests', log: rel(log) };
-    const failures = [{ key: `${pkg}: vitest produced no report`, where: '', message: `exit ${exit} — ${rel(log)}` }];
-    return { pkg, kind: 'vitest', label, exit, failures, summary: 'no report', log: rel(log) };
-  }
-  const v = parseVitestJson(report, cwd);
-  return {
-    pkg, kind: 'vitest', label, exit, failures: v.failures, log: rel(log),
-    summary: `${v.files} file${v.files === 1 ? '' : 's'} · ${v.passed} passed · ${v.failed} failed · ${v.skipped} skipped`,
-  };
+  const output = `${r.stdout}${r.stderr}`;
+  const label = `${row.label}${some ? ` (related to ${some.length} file${some.length === 1 ? '' : 's'}: ${some.join(' ')})` : ''}`;
+  fs.writeFileSync(at('log'), logText({ label, exit: r.exit, output }));
+  const report = runner ? readJson(at('json')) : null;
+  const out = { ...row, state: 'RAN', exit: r.exit, changed: r.changed, log: rel(at('log')), failures: failuresOf({ kind, exit: r.exit, output, report, pkgDir: cwd }) };
+  if (kind === 'typecheck') return { ...out, summary: `${out.failures.length} error${out.failures.length === 1 ? '' : 's'}` };
+  if (!runner) return { ...out, exitOnly: true, ran: true, summary: `${r.exit === 0 ? 'ok' : 'failed'} — exit code only${kind === 'test' ? ` (${check.tool})` : ''}` };
+  if (r.exit === 0 && !report?.testResults?.length) return some ? { ...out, summary: 'no related tests' } : { ...out, state: 'NO TESTS', reason: `${check.runner} found no test files` };
+  if (!report) return { ...out, summary: `no report — ${out.log}` };
+  const v = parseTestJson(report, cwd);
+  return { ...out, ran: v.files > 0, passed: v.passed, summary: `${v.files} file${v.files === 1 ? '' : 's'} · ${v.passed} passed · ${v.failed} failed · ${v.skipped} skipped` };
 }
 
 /**
- * One §9 check that is not a typecheck or unit suite (plan.mjs `extraChecks`): read-only git or depcruise,
- * run without a shell (git) or through pnpm's shim (depcruise, arguments already vetted). The output goes to
- * logs/; the verdict is judged against what the plan says it must show.
+ * The rows to run for `dirs`: every kind of check with the package that provides it (a member may use the one of the
+ * root), each once. `filesOf(dir)` narrows the tests: root-relative files, or null for the whole suite.
  */
+function rowsFor(dirs, kinds, filesOf = () => null) {
+  const rows = new Map();
+  for (const dir of dirs) {
+    for (const kind of kinds) {
+      const files = kind === 'test' ? filesOf(dir) : null;
+      if (files && !files.length) continue;
+      const by = providerOf(PROJECT(), pkgOf(dir), kind);
+      if (!checkOf(PROJECT(), by, kind)) continue;
+      const row = rows.get(`${by.dir}:${kind}`) ?? { by, kind, files: files ? [] : null };
+      if (files) row.files?.push(...files.map((f) => normPath(path.posix.relative(by.dir, f))));
+      else row.files = null;
+      rows.set(`${by.dir}:${kind}`, row);
+    }
+  }
+  return [...rows.values()];
+}
+
+// ------------------------------------------------------------------------------------ §9 checks
+
 function runExtra(ctx, check, tag, i) {
-  if (check.skip) return { ...check, verdict: 'NOT RUN', detail: check.skip, log: '' };
-  const [exe, ...args] = check.argv;
-  const viaShell = exe === 'pnpm'; // pnpm is a .cmd shim on Windows
-  const r = viaShell
-    ? spawnSync(check.argv.join(' '), { cwd: ROOT, shell: true, encoding: 'utf8', maxBuffer: 256 << 20, timeout: 300_000 })
-    : spawnSync(exe, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 256 << 20, timeout: 300_000 });
-  const stdout = (r.stdout ?? '').replace(/\r/g, '');
-  const stderr = `${(r.stderr ?? '').replace(/\r/g, '')}${r.error ? `\n${r.error.message}` : ''}`;
+  const no = (verdict, detail) => ({ ...check, verdict, detail });
+  if (check.skip) return no('NOT RUN', check.skip);
+  const { run: what } = check;
+  if (what.integration && !ctx.it) return no('NOT RUN', 'integration tests are off in this run — pass --it');
+  const project = PROJECT();
+  if (what.action === 'script') {
+    for (const dir of what.pkgs) {
+      const c = scriptCheck(project, pkgOf(dir), 'check', what.script);
+      if (c.state === 'ok') continue;
+      if (c.state !== 'BROKEN') return { ...no('NOT RUN', `${c.reason}${c.offer ? `; read-only variant: ${c.offer}` : ''}`), setup: c.setup };
+      const before = !ctx.baseline || (ctx.baseline.broken ?? []).some((b) => b.pkg === dir && b.script === what.script);
+      return before ? no('BROKEN', `${c.reason}; neither a failure nor evidence`) : no('FAIL', `${c.reason}; it was not broken in the baseline`);
+    }
+  }
+  const r = guarded(ctx, () => {
+    if (what.action === 'git') return run('git', what.args, { cwd: ROOT(), env: { GIT_OPTIONAL_LOCKS: '0' } });
+    if (what.action === 'tool') return run(process.execPath, [...(what.bin ? [what.bin] : []), ...what.args], { cwd: path.join(ROOT(), what.pkg) });
+    const parts = what.pkgs.map((dir) => runScript(pkgOf(dir), what.script, what.args));
+    return { exit: parts.find((p) => p.exit !== 0)?.exit ?? 0, stdout: parts.map((p) => scriptOutput(p.stdout)).join(''), stderr: parts.map((p) => p.stderr).join('') };
+  });
   const log = path.join(ctx.dir, 'logs', `${tag}-check-${i + 1}.log`);
-  fs.writeFileSync(log, `$ ${check.cmd}\n${stdout}${stderr}`);
-  const j = judgeCheck(check.expect, { exit: r.status ?? 1, stdout, stderr });
-  return { ...check, ...j, log: rel(log) };
-}
-
-/**
- * The plan's §9 checks besides the suites of `pkgs`, run now (only `full` does this: it is the verifier's
- * evidence). What the script leaves out — a suite of another package included — is a NOT RUN line.
- */
-function runExtras(ctx, pkgs) {
-  const tag = stamp();
-  const checks = [...uncoveredSuites(ctx.plan.s9.suites, { packages: pkgs, it: ctx.it }), ...ctx.plan.s9.checks];
-  return checks.map((c, i) => runExtra(ctx, c, tag, i));
+  fs.writeFileSync(log, logText({ label: check.cmd, exit: r.exit, output: `${r.stdout}${r.stderr}` }));
+  if (r.changed.length) return { ...check, verdict: 'FAIL', detail: `the check changed ${r.changed.length} file${r.changed.length === 1 ? '' : 's'}: ${r.changed.join(', ')}`, log: rel(log) };
+  const j = judgeCheck(check.expect, r);
+  const tests = r.exit === 0 && (what.tests || (what.action === 'script' && /test|spec|e2e/i.test(what.script)));
+  return { ...check, ...j, tests, log: rel(log) };
 }
 
 // ------------------------------------------------------------------------------------ reporting
 
-function baselineKeys(ctx, pkg, kind) {
-  return readJson(path.join(ctx.dir, 'baseline.json'), null)?.packages?.[pkg]?.[kind]?.keys ?? null;
-}
-
-function report(ctx, results, extras = null) {
+function report(ctx, rows, extras = null) {
   let n = 0;
   let o = 0;
   let u = 0;
-  for (const r of results) {
-    const cls = classify(r.failures, baselineKeys(ctx, r.pkg, r.kind));
+  let changed = 0;
+  for (const r of rows) {
+    const base = ctx.baseline?.packages?.[r.pkg]?.[r.kind];
+    // A check that ran in the baseline and does not run now is a new failure, unless a tool is missing on this machine.
+    const failures = r.state !== 'RAN' && !r.setup && base?.state === 'RAN' ? [{ key: `${r.kind}: does not run any more`, where: '', message: r.reason }] : r.failures;
+    const cls = classify(failures, base?.keys ?? null);
     n += cls.NEW.length;
     o += cls.OLD.length;
     u += cls.unclassified.length;
-    for (const line of formatCheck({ ...r, cls })) console.log(line);
+    changed += r.changed.length ? 1 : 0;
+    const summary = r.exitOnly && cls.OLD.length ? `${r.summary}; it failed before the run too, so new problems cannot be told from old ones` : r.summary;
+    for (const line of formatCheck({ ...r, summary, cls })) console.log(line);
+    if (r.note) console.log(`  note ${r.note}`);
   }
   const count = (v) => (extras ?? []).filter((x) => x.verdict === v).length;
   for (const x of extras ?? []) console.log(formatExtra(x));
-  const tally = extras?.length ? ` · §9 checks PASS ${count('PASS')} · FAIL ${count('FAIL')} · INFO ${count('INFO')} · NOT RUN ${count('NOT RUN')}` : '';
-  console.log(`result: NEW ${n} · OLD ${o}${u ? ` · unclassified ${u} (no baseline)` : ''}${tally} · logs ${rel(path.join(ctx.dir, 'logs'))}/`);
-  return n + u + count('FAIL') > 0 ? 1 : 0;
-}
-
-/** Per package: typecheck, then either `vitest related <its files>` or the whole unit suite. */
-function runPackages(ctx, plan) {
-  const tag = stamp();
-  const results = [];
-  for (const { pkg, files } of plan) {
-    results.push(runTypecheck(ctx, pkg, tag));
-    if (PACKAGES[pkg].tests && files !== undefined && (files === null || files.length)) {
-      results.push(runVitest(ctx, pkg, tag, { files, it: ctx.it }));
-    }
+  if (extras) {
+    const ran = rows.filter((r) => r.kind === 'test' && r.ran).map((r) => `${r.pkg} (${r.exitOnly ? 'exit code only' : `${r.passed} passed`})`);
+    const more = extras.filter((x) => x.tests).map((x) => x.cmd);
+    console.log(ran.length || more.length ? `evidence: tests ran in ${[...ran, ...more].join(', ')}` : 'evidence: none — the result of this run can only be INCOMPLETE — no automated tests');
   }
-  return results;
+  const tally = extras?.length ? ` · §9 checks ${['PASS', 'FAIL', 'INFO', 'NOT RUN', 'BROKEN'].filter((v) => count(v) || !/BROKEN/.test(v)).map((v) => `${v} ${count(v)}`).join(' · ')}` : '';
+  console.log(`result: NEW ${n} · OLD ${o}${u ? ` · unclassified ${u} (no baseline)` : ''}${changed ? ` · changed files in ${changed} check${changed === 1 ? '' : 's'}` : ''}${tally} · logs ${rel(path.join(ctx.dir, 'logs'))}/`);
+  if (n + u + changed + count('FAIL') > 0) return 1;
+  return [...rows, ...(extras ?? [])].some((r) => r.setup) ? 2 : 0;
 }
 
 // ------------------------------------------------------------------------------------ commands
 
-const { cmd, opts } = parseArgs(process.argv.slice(2));
-if (!cmd) die('usage: checks.mjs <baseline|related|full|changed|owns|snapshot|delta> (--plan <plan.md> | --run <id>) [options]');
-const ctx = context(opts);
-
-switch (cmd) {
-  case 'baseline': {
-    const pkgs = packagesFor(ctx, opts);
-    console.log(`checks baseline · run ${ctx.id} · ${pkgs.join(', ')}${ctx.it ? ' · with integration tests' : ''}`);
-    const results = runPackages(ctx, pkgs.map((pkg) => ({ pkg, files: null })));
+const COMMANDS = {
+  baseline(ctx, opts) {
+    const dirs = packagesFor(ctx, opts);
+    console.log(`checks baseline · run ${ctx.id} · ${dirs.join(', ')}`);
+    const tag = stamp();
     const file = path.join(ctx.dir, 'baseline.json');
-    const baseline = readJson(file, { packages: {} });
-    baseline.createdAt = new Date().toISOString();
-    baseline.sha = git(['rev-parse', 'HEAD']).trim();
-    baseline.it = ctx.it;
-    for (const r of results) {
+    const baseline = { packages: {}, ...ctx.baseline, createdAt: new Date().toISOString(), sha: git(['rev-parse', 'HEAD']).trim(), it: ctx.it, broken: (ctx.baseline?.broken ?? []).filter((b) => !dirs.includes(b.pkg)) };
+    const rows = rowsFor(dirs, KINDS).map((row) => runCheck(ctx, row, tag));
+    for (const r of rows) {
       baseline.packages[r.pkg] ??= {};
-      baseline.packages[r.pkg][r.kind] = { exit: r.exit, summary: r.summary, keys: r.failures.map((f) => f.key) };
-      console.log(`${r.pkg.padEnd(13)} ${r.kind.padEnd(9)} exit ${r.exit} · ${r.summary}${r.failures.length ? ` — ${r.failures.length} recorded as OLD` : ''}`);
+      baseline.packages[r.pkg][r.kind] = { state: r.state, exit: r.exit ?? null, summary: r.summary ?? r.reason, keys: r.failures.map((f) => f.key) };
+      const [head, ...rest] = formatCheck(r);
+      console.log(`${head}${r.failures.length ? ` — ${r.failures.length} recorded as OLD` : ''}`);
+      for (const line of rest) console.log(line);
+      if (r.note) console.log(`  note ${r.note}`);
+    }
+    for (const dir of dirs) {
+      for (const b of brokenScripts(PROJECT(), pkgOf(dir))) {
+        baseline.broken.push({ pkg: dir, ...b });
+        if (!rows.some((r) => r.state === 'BROKEN' && r.pkg === dir && r.reason.startsWith(`script ${b.script} `))) {
+          console.log(`${dir.padEnd(13)} ${b.script.padEnd(9)} BROKEN — points to ${b.file}, which does not exist; neither a failure nor evidence`);
+        }
+      }
     }
     writeJson(file, baseline);
     console.log(`baseline: ${rel(file)}`);
-    break;
-  }
+    const changed = rows.filter((r) => r.changed.length).length;
+    if (changed) console.log(`result: ${changed} check${changed === 1 ? '' : 's'} changed files — look at them before the run goes on`);
+    return changed ? 1 : rows.some((r) => r.setup) ? 2 : 0;
+  },
 
-  case 'related': {
+  related(ctx, opts) {
     let files;
-    if (opts.files.length) files = opts.files.map((f) => normPath(rel(path.resolve(f))));
+    if (opts.files.length) files = opts.files.map((f) => normPath(rel(locate(f))));
     else if (opts.tasks) files = ownedBy(changedFiles(ctx), tasksOf(ctx, opts.tasks));
     else if (opts.changed) files = changedFiles(ctx);
     else if (opts.delta) files = deltaFiles(ctx).all;
     else die('related needs --tasks, --files, --changed or --delta');
-    const code = files.filter((f) => !/\.mdx?$/i.test(f) && fs.existsSync(path.join(ROOT, f)));
+    // While other agents work in the same checkout, their files change during our checks: that is not the check's doing.
+    if (opts.tasks || opts.files.length) {
+      const mine = opts.tasks ? new Set(tasksOf(ctx, opts.tasks)) : new Set();
+      const others = ctx.state.parallel ? (ctx.plan?.tasks ?? []).filter((t) => !mine.has(t)) : [];
+      const testers = Object.keys(ctx.state.testSides ?? {}).length > 1;
+      ctx.foreign = (p) => !files.includes(p) && (ownedBy([p], others).length > 0 || (testers && isTestPath(p)));
+    }
+    const project = PROJECT();
+    const code = files.filter((f) => !isDoc(f) && fs.existsSync(path.join(ROOT(), f)));
     const byPkg = new Map();
     for (const f of code) {
-      const top = f.split('/')[0];
-      if (PACKAGES[top]) byPkg.set(top, [...(byPkg.get(top) ?? []), f.slice(top.length + 1)]);
+      const pkg = packageAt(project, f);
+      if (pkg) byPkg.set(pkg.dir, [...(byPkg.get(pkg.dir) ?? []), f]);
     }
-    // the server and agent-runner typechecks compile reviewer-core/src
-    if (byPkg.has('reviewer-core')) for (const p of ['server', 'agent-runner']) if (!byPkg.has(p)) byPkg.set(p, []);
-    const summary = [...byPkg].filter(([, fs2]) => fs2.length).map(([p, fs2]) => `${p} ${fs2.length}`).join(', ');
+    const summary = [...byPkg].map(([p, fs2]) => `${p} ${fs2.length}`).join(', ');
     console.log(`checks related · run ${ctx.id} · ${code.length} changed file${code.length === 1 ? '' : 's'}${summary ? ` (${summary})` : ''}`);
     if (!byPkg.size) {
       console.log('result: nothing to check — no changed code file in a package');
-      break;
+      return 0;
     }
-    const results = runPackages(ctx, ORDER.filter((p) => byPkg.has(p)).map((pkg) => ({ pkg, files: byPkg.get(pkg) })));
-    process.exitCode = report(ctx, results);
-    break;
-  }
+    // Packages that use a changed one are type-checked: a changed export breaks them, not itself.
+    const dependents = dependentsOf(project, [...byPkg.keys()]);
+    const dirs = project.packages.map((p) => p.dir).filter((d) => byPkg.has(d) || dependents.includes(d));
+    const tag = stamp();
+    const rows = rowsFor(dirs, ['typecheck', 'test'], (dir) => byPkg.get(dir) ?? []);
+    return report(ctx, rows.map((row) => runCheck(ctx, row, tag)));
+  },
 
-  case 'full': {
-    const pkgs = packagesFor(ctx, opts);
-    console.log(`checks full · run ${ctx.id} · ${pkgs.join(', ')}${ctx.it ? ' · with integration tests' : ''}`);
-    if (!ctx.plan) console.log('§9 checks: skipped — pass --plan to run the plan\'s git-diff, depcruise and check-type items');
-    const results = runPackages(ctx, pkgs.map((pkg) => ({ pkg, files: null })));
-    process.exitCode = report(ctx, results, ctx.plan ? runExtras(ctx, pkgs) : null);
-    break;
-  }
+  full(ctx, opts) {
+    const dirs = packagesFor(ctx, opts);
+    console.log(`checks full · run ${ctx.id} · ${dirs.join(', ')}${ctx.it ? ' · with integration tests' : ''}`);
+    if (!ctx.plan) console.log('§9 checks: skipped — pass --plan to run the other checks of the plan');
+    const tag = stamp();
+    const rows = rowsFor(dirs, KINDS).map((row) => runCheck(ctx, row, tag));
+    const extras = ctx.plan ? [...uncoveredSuites(ctx.plan.s9.suites, dirs), ...ctx.plan.s9.checks].map((c, i) => runExtra(ctx, c, tag, i)) : null;
+    return report(ctx, rows, extras ?? []);
+  },
 
-  case 'changed': {
+  changed(ctx) {
     const files = changedFiles(ctx);
     console.log(`changed since ${(ctx.state.startSha ?? 'HEAD').slice(0, 7)}: ${files.length} file${files.length === 1 ? '' : 's'}`);
     for (const f of files) console.log(`  ${f}`);
-    break;
-  }
+    return 0;
+  },
 
-  case 'owns': {
+  owns(ctx, opts) {
     if (!ctx.plan) die('owns needs --plan');
     const files = changedFiles(ctx);
     if (opts.tasks) {
       const mine = ownedBy(files, tasksOf(ctx, opts.tasks));
       console.log(`owned by ${opts.tasks}: ${mine.length ? mine.join(', ') : 'none changed'}`);
     }
-    const loose = untraced(files, ctx.plan.tasks, { allowTests: opts.allowTests });
+    const logs = git(['ls-tree', '-r', '--name-only', '-z', ctx.state.startSha ?? 'HEAD']).split('\0').filter((p) => /(^|\/)INSIGHTS\.md$/.test(p));
+    const loose = untraced(files, ctx.plan.tasks, { allowTests: opts.allowTests, logs });
     console.log(`untraced (no task's Owns${opts.allowTests ? ', not a test path' : ''}): ${loose.length ? '' : 'none'}`);
     for (const f of loose) console.log(`  ${f}`);
-    process.exitCode = loose.length ? 1 : 0;
-    break;
-  }
+    return loose.length ? 1 : 0;
+  },
 
-  case 'snapshot': {
+  snapshot(ctx) {
     const files = changedFiles(ctx);
     const n = (lastSnapshot(ctx)?.n ?? 0) + 1;
     writeJson(path.join(snapshotsDir(ctx), `${n}.json`), hashes(files));
     console.log(`snapshot ${n}: ${files.length} changed file${files.length === 1 ? '' : 's'} hashed`);
-    break;
-  }
+    return 0;
+  },
 
-  case 'delta': {
+  delta(ctx) {
     const d = deltaFiles(ctx);
     console.log(`delta since snapshot ${d.n}: ${d.all.length} file${d.all.length === 1 ? '' : 's'}`);
     for (const [label, paths] of [['changed', d.changed], ['added', d.added], ['reverted or deleted', d.removed]]) {
       for (const f of paths) console.log(`  ${label.padEnd(19)} ${f}`);
     }
-    break;
-  }
+    return 0;
+  },
+};
 
-  default:
-    die(`unknown command '${cmd}'`);
-}
+main('checks', () => {
+  const { cmd, opts } = parseArgs(process.argv.slice(2));
+  if (!cmd) die(`usage: checks.mjs <${Object.keys(COMMANDS).join('|')}> (--plan <plan.md> | --run <id>) [options]`);
+  if (!Object.hasOwn(COMMANDS, cmd)) die(`unknown command '${cmd}'`);
+  const ctx = { ...context(opts), foreign: () => false };
+  process.exitCode = COMMANDS[cmd](ctx, opts);
+});

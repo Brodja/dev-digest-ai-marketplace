@@ -1,7 +1,13 @@
-// Plan and spec parsing for /run-plan. Pure functions — no I/O, Node builtins only (Node 20+).
-// The CLIs (preflight.mjs, slice.mjs, checks.mjs) read the files and pass the text in.
-// Plan format: .claude/agents/implementation-planner.md (Step 5). Spec format: specs/TEMPLATE.md.
+// Plan and spec parsing for run-plan: text in, data out. The command lines (preflight.mjs, slice.mjs, checks.mjs) read
+// the files. `project` is what scripts/project.mjs found out about the repository; without it a plan has no packages.
+// The plan format is defined by the implementation-planner agent, the spec format by the spec-creator agent.
 import path from 'node:path';
+import { dependentsOf, findPackages, packageAt, providerOf, checkOf, describeCheck, testFilesOf, KINDS } from '../../../scripts/project.mjs';
+import { globToRegExp, isDoc, isInsightsLog, isMigration, isTestPath, normPath, TEST_PATHS_TEXT } from '../../../scripts/paths.mjs';
+import { readCommand } from './commands.mjs';
+
+export { normPath };
+const NO_PROJECT = { root: '.', workspaces: false, pnp: false, files: [], packages: [{ dir: '.', manifest: null, name: null, scripts: {}, pm: 'npm', deps: new Set() }] };
 
 const splitLines = (text) => String(text ?? '').replace(/\r/g, '').split('\n');
 
@@ -53,9 +59,6 @@ const byId = (a, b) => {
   return ka - kb || na - nb;
 };
 
-/** Repo-relative path with `/` separators and no leading `./`. */
-export const normPath = (p) => String(p).trim().replace(/\\/g, '/').replace(/^\.\//, '');
-
 const backticks = (s) => [...String(s ?? '').matchAll(/`([^`]+)`/g)].map((m) => normPath(m[1]));
 
 /** `## N. Title` sections → Map(N → { title, lines }). An unnumbered `## ` heading ends a section. */
@@ -103,8 +106,17 @@ function finishTask(t) {
   t.verify = backticks(fieldText(body, 'Verify'));
   t.hasAcceptance = fieldText(body, 'Acceptance') !== null;
   t.stack = STACK_RE.test([fieldText(body, 'Verify'), fieldText(body, 'Acceptance')].join(' '));
-  t.dbGenerate = /db:generate/.test(t.text);
+  t.generatesMigrations = GENERATES_MIGRATIONS.test(t.text);
+  t.skills = skillNames(fieldText(body, 'Skills'));
   return t;
+}
+
+// A task that runs a migration generator owns the files it writes, whose names nobody knows beforehand.
+const GENERATES_MIGRATIONS = /\b(?:db:generate|migrations?:(?:generate|create|make|new|add)|migrate:(?:make|create|generate)|prisma migrate dev|(?:drizzle-kit|kysely|knex|typeorm|mikro-orm)[^\n`]*\b(?:generate|make|create))\b/;
+
+/** Skill names of a *Skills* line, with or without the plugin: `engineering-standards:zod, zod — for the route`. */
+function skillNames(text) {
+  return String(text ?? '').split(/[,·;\n]/).map((x) => x.replace(/`/g, '').trim().split(/[\s(]/)[0]).filter((x) => /^(?:[a-z][a-z0-9-]*:)?[a-z][a-z0-9-]+$/.test(x) && x !== 'none');
 }
 
 /** §8 tasks: `#### Tn — title` blocks, grouped by the `### Implementer X — …` heading above them. */
@@ -186,7 +198,7 @@ export function taskRefs(text) {
 
 /**
  * The `- **Decisions:**` line of §12, also with a note: `- **Decisions** (the user's answers, 2026-12-10):`
- * (plan 016) or `- **Decisions (2026-12-10):**`. Group 1 the indent, group 2 the text after the colon.
+ * or `- **Decisions (2026-12-10):**`. Group 1 the indent, group 2 the text after the colon.
  */
 const DECISIONS_HEAD = /^(\s*)- \*\*Decisions?(?:\s*\([^)]*\))?(?::\*\*|\*\*(?:\s*\([^)]*\))?\s*:)\s*(.*)$/;
 
@@ -200,7 +212,7 @@ export function parseDecisions(sectionLines) {
   const out = [];
   const add = (lines) => {
     const text = lines.join('\n').trim();
-    if (text) out.push({ text, tasks: taskRefs(text), hs: hsIn(text) });
+    if (text && !/^- none\.?$/i.test(text)) out.push({ text, tasks: taskRefs(text), hs: hsIn(text) });
   };
   const indent = (l) => l.match(/^\s*/)[0].length;
   for (let i = 0; i < sectionLines.length; i++) {
@@ -231,10 +243,9 @@ export function decisionsFor(decisions, taskIds) {
 }
 
 /**
- * §9 or task checks that need the running stack — the API and web of ./scripts/dev.sh, or Docker and
- * agent-browser for an e2e flow: tagged `(stack)`, a curl, a localhost URL, a browser check, an e2e flow.
+ * §9 or task checks that need the running application: tagged `(stack)`, a curl, a localhost URL, a browser check.
  */
-export const STACK_RE = /\(stack\)|\bcurl(?:\.exe)?\b|\b(?:localhost|127\.0\.0\.1):\d+|\bbrowser\b|scripts\/e2e\.sh|e2e:hermetic|\.flow\.json|agent-browser/i;
+export const STACK_RE = /\(stack\)|\bcurl(?:\.exe)?\b|\b(?:localhost|127\.0\.0\.1|0\.0\.0\.0):\d+|\bbrowser\b/i;
 
 /** §9 lines that need the running stack, without the bullet. */
 export function stackChecks(s9Lines) {
@@ -243,54 +254,13 @@ export function stackChecks(s9Lines) {
 
 // ------------------------------------------------------------------------------------ §9 extra checks
 
-const PACKAGES = ['reviewer-core', 'server', 'client', 'mcp-server', 'agent-runner', 'e2e'];
-const KNOWN_EXE = new Set(['git', 'pnpm', 'npm', 'node', 'npx', 'bash', 'sh', 'docker', 'curl', 'rg', 'grep', 'cd', 'tsc', 'vitest']);
-const READONLY_GIT = new Set(['diff', 'ls-files', 'status', 'grep', 'log', 'show', 'rev-parse', 'merge-base']);
-const GIT_WRITES = /^(--output|-O|--open-files-in-pager)/;
-// depcruise writes its report to a file with `--output-to <f>`, `--output-to=<f>`, `-f <f>` or `-f<f>`.
-const DEPCRUISE_WRITES = /^(--output-to(=|$)|-f)/;
-
-/** argv of a backticked command, quotes and spaces as in a POSIX shell; null on a shell operator or an open quote. */
-export function splitCommand(cmd) {
-  const out = [];
-  let cur = '';
-  let started = false; // a quoted empty string is a token too
-  let quote = null;
-  for (const c of String(cmd ?? '')) {
-    if (quote) {
-      if (c === quote) quote = null;
-      else cur += c;
-    } else if (c === "'" || c === '"') {
-      quote = c;
-      started = true;
-    } else if (/\s/.test(c)) {
-      if (started || cur) out.push(cur);
-      cur = '';
-      started = false;
-    } else if ('|&;<>`$'.includes(c)) return null;
-    else cur += c;
-  }
-  if (quote) return null;
-  if (started || cur) out.push(cur);
-  return out;
-}
-
-/** Why a §9 command is not run by `checks.mjs full`, or null when it may be: read-only git and depcruise only. */
-export function notRunnable(argv) {
-  if (!argv?.length) return 'not a plain command (shell operator or open quote)';
-  const [exe, ...args] = argv;
-  if (exe === 'git') {
-    if (!READONLY_GIT.has(args[0])) return `git ${args[0] ?? '(no subcommand)'} is not on the read-only list (diff, ls-files, status, grep, log, show, rev-parse, merge-base)`;
-    if (args.some((a) => GIT_WRITES.test(a))) return `git ${args[0]} with ${args.find((a) => GIT_WRITES.test(a))} writes or opens a pager`;
-    return null;
-  }
-  if (exe === 'pnpm' && argv[1] === '-C' && argv[3] === 'exec' && argv[4] === 'depcruise') {
-    if (!argv.every((a) => /^[\w@+=:,./\\*?-]+$/.test(a))) return 'depcruise with an unsafe argument';
-    const write = argv.slice(5).find((a) => DEPCRUISE_WRITES.test(a));
-    return write ? `depcruise with ${write} writes a file` : null;
-  }
-  return `${exe} is not on the read-only list (git diff/ls-files/status/grep/log/show, pnpm -C <pkg> exec depcruise)`;
-}
+// Commands a §9 line may name in backticks. Most of them never run (commands.mjs decides); the list only tells a command
+// from a file name or a flag, so that a line with a command is reported with that command.
+const KNOWN_EXE = new Set([
+  'git', 'npm', 'pnpm', 'yarn', 'bun', 'node', 'npx', 'bunx', 'bash', 'sh', 'make', 'docker', 'docker-compose', 'curl', 'rg', 'grep', 'cd', 'tsc', 'vue-tsc', 'vitest',
+  'jest', 'mocha', 'ava', 'tap', 'playwright', 'cypress', 'eslint', 'prettier', 'biome', 'stylelint', 'depcruise', 'turbo', 'nx', 'lerna', 'python', 'pytest', 'go', 'cargo', 'dotnet',
+  'mvn', 'gradle', 'php', 'composer', 'ruby', 'bundle', 'rake',
+]);
 
 /** What the plan says a check must show: `prints nothing`, or `0 errors, ≤ 20 warnings` (both are maxima). */
 function expectOf(text) {
@@ -345,72 +315,55 @@ function s9Entries(lines) {
 const commandsIn = (text) => [...text.matchAll(/`([^`]+)`([^`]*)/g)].map((m) => ({ cmd: m[1].trim(), after: m[2] }));
 
 // `checks.mjs baseline` or `full` in §9 is this run itself; with --packages it is another one.
-const isSelf = (cmd) => /(?:^|[\s/])checks\.mjs\s+(?:baseline|full)\b/.test(cmd) && !/--packages/.test(cmd);
+const isSelf = (cmd) => /(?:^|[\s/])checks\.mjs["']?\s+(?:baseline|full)\b/.test(cmd) && !/--packages/.test(cmd);
 
 const isCommand = (cmd) => {
   const exe = cmd.replace(/^(?:\w+=\S*\s+)+/, '').split(/\s+/)[0]; // `CI=1 pnpm …`
   return KNOWN_EXE.has(exe) || /^\.\/\S+\.(?:sh|ps1)$/.test(exe); // not a file name, a flag, `checks.mjs …`
 };
 
-const SUITE_RE = new RegExp(String.raw`^(?:pnpm -C|npm --prefix) (${PACKAGES.join('|')}) (?:(?:run )?(typecheck|test)|exec (?:-- )?(vitest) run)(?:\s|$)`);
-
-/**
- * The package typecheck or vitest suite a command is — what `checks.mjs full` runs itself — or null:
- * { cmd, pkg, it }, `it` when it includes the Postgres integration tests. Anything else that only looks like
- * a test (`test:e2e`, `vitest bench`) is null, and so is a test run of e2e, which has no vitest suite.
- */
-export function suiteOf(cmd) {
-  const m = cmd.match(SUITE_RE);
-  if (!m || (m[1] === 'e2e' && m[2] !== 'typecheck')) return null;
-  return { cmd, pkg: m[1], it: m[2] !== 'typecheck' && isIntegration(cmd) };
-}
-
-/** Every package suite §9 names, once each; their packages are checked even when no task owns them. */
-export function s9Suites(s9Lines) {
+/** The checks of packages that §9 names: what a full run makes anyway. Their packages are checked even when no task owns them. */
+export function s9Suites(s9Lines, project = NO_PROJECT) {
   const out = new Map();
   for (const e of s9Entries(s9Lines)) {
+    if (e.hand) continue;
     for (const { cmd } of commandsIn(e.text)) {
-      const s = suiteOf(cmd);
-      if (s && !out.has(cmd)) out.set(cmd, { ...s, ids: idsIn(e.text) });
+      for (const s of (isCommand(cmd) && readCommand(project, cmd).suites) || []) {
+        const key = `${s.pkg}:${s.kind}`;
+        if (!out.has(key)) out.set(key, { cmd, ...s, ids: idsIn(e.text) });
+      }
     }
   }
   return [...out.values()];
 }
 
-/** The §9 suites a `full` run leaves out, as NOT RUN checks: another package, or integration tests without `--it`. */
-export function uncoveredSuites(suites, { packages, it }) {
-  return suites.flatMap((s) => {
-    let skip = null;
-    if (!packages.includes(s.pkg)) skip = `${s.pkg} is not in this run's --packages`;
-    else if (s.it && !it) skip = 'integration tests are off in this run — pass --it (Docker)';
-    return skip ? [{ cmd: s.cmd, argv: null, ids: s.ids, hs: [], expect: null, skip }] : [];
-  });
+/** The §9 suites that a run with `--packages` leaves out, as NOT RUN checks. */
+export function uncoveredSuites(suites, packages) {
+  return suites.filter((s) => !packages.includes(s.pkg)).map((s) => ({ cmd: s.cmd, run: null, ids: s.ids, hs: [], expect: null, skip: `${s.pkg} is not in this run's --packages` }));
 }
 
 /**
- * The §9 checks besides the package suites (s9Suites — `checks.mjs full` runs those): a `git diff` that must
- * print nothing (lockfiles and package.json against main, the two copies of a contract), the depcruise gate,
- * the command of a check-type §10 item (`H21 … check · §9 command` = the §9 line that cites its IDs).
- * Each: { cmd, argv, ids, hs, expect, skip } — `skip` says why it is not run. No §9 entry is dropped: a
- * manual or stack line, and one without a command the script knows, come with cmd null, their text in `line`
- * and the reason in `skip`. A check-type item that no §9 command backs has cmd null and no `line`.
+ * The §9 checks besides the package suites (s9Suites — `checks.mjs full` runs those): a `git diff` that must print
+ * nothing, another script of package.json, one test file with its own config, and the command of a check-type §10 item
+ * (`H21 … check · §9 command` = the §9 line that cites its IDs).
+ * Each: { cmd, run, ids, hs, expect, skip } — `run` is what commands.mjs allowed, `skip` says why it is not run. No §9
+ * entry is dropped: a manual or stack line, and one without a command the script knows, come with cmd null, their text
+ * in `line` and the reason in `skip`. A check-type item that no §9 command backs has cmd null and no `line`.
  */
-export function extraChecks(s9Lines, handoff = []) {
+export function extraChecks(s9Lines, handoff = [], project = NO_PROJECT) {
   const checks = [];
   const add = (cmd, ids, expect, hs = []) => {
-    const argv = splitCommand(cmd);
     const found = checks.find((c) => c.cmd === cmd);
     if (found) {
       for (const h of hs) if (!found.hs.includes(h)) found.hs.push(h);
-      return found;
+      return;
     }
-    const c = { cmd, argv, ids, hs: [...hs], expect, skip: notRunnable(argv) };
-    checks.push(c);
-    return c;
+    const read = readCommand(project, cmd);
+    checks.push({ cmd, run: read.skip ? null : read, ids, hs: [...hs], expect, skip: read.skip ?? null });
   };
-  const covered = (cmd) => Boolean(suiteOf(cmd)) || isSelf(cmd);
+  const covered = (cmd) => isSelf(cmd) || Boolean(readCommand(project, cmd).suites);
   const worth = (cmd) => isCommand(cmd) && !covered(cmd);
-  const notRun = (e, skip) => checks.push({ cmd: null, argv: null, line: e.text, ids: idsIn(e.text), hs: [], expect: null, skip });
+  const notRun = (e, skip) => checks.push({ cmd: null, run: null, line: e.text, ids: idsIn(e.text), hs: [], expect: null, skip });
   for (const e of s9Entries(s9Lines)) {
     if (e.hand) {
       if (!e.inherited) notRun(e, e.hand);
@@ -419,7 +372,7 @@ export function extraChecks(s9Lines, handoff = []) {
     const cmds = commandsIn(e.text);
     for (const { cmd, after } of cmds) if (worth(cmd)) add(cmd, idsIn(e.text), expectOf(after));
     // a bullet that only introduces the bullets under it is not a check of its own
-    if (!e.nested && !cmds.some(({ cmd }) => worth(cmd) || covered(cmd))) notRun(e, 'no command the script knows on this line — a note, or a check for a person');
+    if (!e.nested && !cmds.some(({ cmd }) => isCommand(cmd) || isSelf(cmd))) notRun(e, 'no command the script knows on this line — a note, or a check for a person');
   }
   for (const h of handoff.filter(isCheckItem)) {
     const own = commandsIn(h.text).map((c) => c.cmd).filter(worth);
@@ -427,7 +380,7 @@ export function extraChecks(s9Lines, handoff = []) {
     const linked = checks.filter((c) => c.cmd && c.ids.some((id) => h.ids.includes(id)));
     for (const c of linked) if (!c.hs.includes(h.id)) c.hs.push(h.id);
     if (!own.length && !linked.length) {
-      checks.push({ cmd: null, argv: null, ids: h.ids, hs: [h.id], expect: null, skip: `no §9 command cites ${h.ids.join(', ') || 'its IDs'}` });
+      checks.push({ cmd: null, run: null, ids: h.ids, hs: [h.id], expect: null, skip: `no §9 command cites ${h.ids.join(', ') || 'its IDs'}` });
     }
   }
   return checks;
@@ -442,8 +395,8 @@ export function handoffNotes(sectionLines) {
 }
 
 /**
- * §4 path aliases: `` `AE/` = `client/src/app/agents/[id]/_components/AgentEditor/` `` pairs → Map(alias →
- * path). The alias is one folder name with its `/`; both sides end in `/`. Plan 016 writes Owns as `AE/…`.
+ * §4 path aliases: `` `CE/` = `web/src/app/orders/[id]/_components/CartEditor/` `` pairs → Map(alias → path), so
+ * that Owns can say `CE/…`. The alias is one folder name with its `/`; both sides end in `/`.
  */
 export function pathAliases(sectionLines) {
   const out = new Map();
@@ -457,8 +410,8 @@ export function expandAlias(entry, aliases) {
   return entry;
 }
 
-/** Parse a Development Plan (format of implementation-planner Step 5). */
-export function parsePlan(text, planPath = '') {
+/** Parse a development plan. */
+export function parsePlan(text, planPath = '', project = NO_PROJECT) {
   const lines = splitLines(text);
   const head = lines.slice(0, 8).join('\n');
   const heading = lines.find((l) => l.startsWith('# '))?.slice(2).trim() ?? '';
@@ -472,7 +425,9 @@ export function parsePlan(text, planPath = '') {
   const aliases = pathAliases(sec(4));
   const tasks = parseTasks(sec(8));
   for (const t of tasks) t.owns = t.owns.map((o) => expandAlias(o, aliases));
+  const checks = extraChecks(sec(9), handoff, project);
   return {
+    project,
     nnn,
     title,
     status: head.match(/^Status:\s*([A-Za-z-]+)/m)?.[1] ?? null,
@@ -492,22 +447,13 @@ export function parsePlan(text, planPath = '') {
     contracts: sec(6).join('\n').trim(),
     s9: {
       text: s9.trim(),
-      it: runsIntegration(s9),
+      it: checks.some((c) => c.run?.integration),
       manual: sec(9).filter((l) => /manual/i.test(l) || STACK_RE.test(l)).length,
       stack: stackChecks(sec(9)),
-      suites: s9Suites(sec(9)),
-      checks: extraChecks(sec(9), handoff),
+      suites: s9Suites(sec(9), project),
+      checks,
     },
   };
-}
-
-function isIntegration(cmd) {
-  return (/\.it\.test/.test(cmd) && !/--exclude[= ]+['"]?\S*\.it\.test/.test(cmd)) || /^pnpm -C server test\b/.test(cmd);
-}
-
-/** Does §9 run the Postgres integration tests (`vitest run .it.test`, or the whole `pnpm -C server test`)? */
-export function runsIntegration(s9) {
-  return backticks(s9).some(isIntegration);
 }
 
 /**
@@ -522,7 +468,7 @@ export function specCandidates(planRel, specLink) {
   return [...new Set(out)].filter((p) => p && !p.startsWith('..'));
 }
 
-/** Parse a spec (format of specs/TEMPLATE.md): status, ID, open markers and every ID'd item. */
+/** Parse a spec: status, ID, open markers and every item with an ID. */
 export function parseSpec(text) {
   const clean = String(text ?? '').replace(/\r/g, '');
   const lines = clean.split('\n');
@@ -582,6 +528,9 @@ const headerLines = (plan, meta, spec) => [
   `Spec: ${plan.specId ?? 'none'} · ${meta.specPath ?? 'not found'} · Status: ${spec?.status ?? 'missing'}`,
 ];
 
+/** Copied reference files of the skills (refs.mjs): an agent may read them without a permission prompt. */
+const refLines = (meta) => (meta.refs?.length ? [`References of the skills: ${meta.refs.map((r) => `\`${r}\``).join(', ')}`] : []);
+
 const decisionLines = (ds) => (ds.length ? ds.map((d) => d.text) : ['none']);
 
 /** Implementer slice: the plan header, the tasks verbatim, the spec text they cite, plan §6, §12 decisions. */
@@ -593,6 +542,7 @@ export function sliceTasks(plan, spec, taskIds, meta = {}) {
   return [
     `# Slice — Plan ${plan.nnn ?? '?'} · ${taskIds.join(', ')}`,
     ...headerLines(plan, meta, spec),
+    ...refLines(meta),
     '',
     '## Tasks (plan §8, verbatim)',
     ...tasks.map((t) => t.text),
@@ -608,66 +558,106 @@ export function sliceTasks(plan, spec, taskIds, meta = {}) {
   ].join('\n');
 }
 
-/**
- * Test-writer sides: one test-writer per side, their test paths disjoint. A side's packages are those
- * whose code it tests; reviewer-core, mcp-server and agent-runner tests go with the server side.
- */
-export const TEST_SIDES = {
-  server: {
-    packages: ['server', 'reviewer-core', 'mcp-server', 'agent-runner'],
-    tests: 'server/test/**, reviewer-core/test/**, mcp-server/test/**, agent-runner/src/**/*.test.ts',
-  },
-  client: { packages: ['client'], tests: 'client/src/**/*.test.ts(x), client/src/test/**' },
-};
-const SIDES = Object.keys(TEST_SIDES);
-const sideOfPath = (p) => SIDES.find((s) => TEST_SIDES[s].packages.includes(normPath(p).split('/')[0])) ?? null;
+// ------------------------------------------------------------------------------------ packages of a plan
 
-/**
- * Sides of one §10 item: the sides of the tasks that cite its IDs. An integration-only item (`int`,
- * `integration`, no `unit`) is the server's (Postgres); an item no task explains goes to every side the
- * plan's tasks touch (every side when they touch none).
- */
-export function itemSides(h, tasks) {
-  if (/\b(int|integration)\b/i.test(h.text) && !/\bunit\b/i.test(h.text)) return ['server'];
-  const sidesOf = (ts) => {
-    const set = new Set(ts.flatMap((t) => t.owns.map(sideOfPath)));
-    return SIDES.filter((s) => set.has(s));
-  };
-  const own = sidesOf(tasks.filter((t) => t.ids.some((id) => h.ids.includes(id))));
-  if (own.length) return own;
-  const plan = sidesOf(tasks);
-  return plan.length ? plan : [...SIDES];
+const literalPrefix = (e) => normPath(e).split('*')[0];
+const isDocs = (p) => isDoc(p) || /^docs(\/|$)/.test(p);
+
+/** Packages an Owns entry touches: the nearest one, and those inside a folder or a glob that spans several. */
+function packagesOfEntry(entry, project) {
+  const prefix = literalPrefix(entry);
+  if (!prefix ? !entry.includes('*') : isDocs(prefix)) return [];
+  const spans = entry.includes('*') || entry.endsWith('/');
+  const inside = spans ? project.packages.filter((p) => p.dir !== '.' && p.dir.startsWith(prefix)).map((p) => p.dir) : [];
+  const near = packageAt(project, prefix.replace(/\/$/, '') || '.')?.dir;
+  return near === undefined || (inside.length && near === '.') ? inside : [near, ...inside];
 }
 
-/** §10 items per side ({ server: [H…], client: [H…] }); a side with no item is left out. */
+const inOrder = (project, dirs) => project.packages.map((p) => p.dir).filter((d) => dirs.has(d));
+
+/** Packages whose code a set of tasks owns: the sides test-writer works on. */
+export function ownPackages(tasks, project) {
+  return inOrder(project, new Set(tasks.flatMap((t) => t.owns.flatMap((e) => packagesOfEntry(e, project)))));
+}
+
+/** Packages whose checks the paths trigger: their own and those that depend on them in the workspace. */
+export function packagesOf(paths, project) {
+  const own = [...new Set(paths.flatMap((p) => packagesOfEntry(p, project)))];
+  return inOrder(project, new Set([...own, ...dependentsOf(project, own)]));
+}
+
+/** The packages a run checks: those the tasks' Owns trigger and those whose checks §9 names. */
+export function planPackages(plan) {
+  return inOrder(plan.project, new Set([...packagesOf(plan.tasks.flatMap((t) => t.owns), plan.project), ...plan.s9.suites.map((s) => s.pkg)]));
+}
+
+/** Files that belong to no package: no check is known for them. */
+export function outsidePackages(plan) {
+  if (!plan.project.packages[0].manifest) return [];
+  return [...new Set(plan.tasks.flatMap((t) => t.owns).filter((o) => !isDocs(literalPrefix(o)) && !packagesOfEntry(o, plan.project).length))];
+}
+
+/** Where the test-writer of a side may write, in words. */
+export const testPathsOf = (side) => (side === '.' ? TEST_PATHS_TEXT : `${side}/ (${TEST_PATHS_TEXT})`);
+
+const names = (text, p) => [p.dir, p.name].filter((n) => n && n !== '.').some((n) => new RegExp(`(^|[\\s\`(\\[])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[\\s\`)\\],;:/])`).test(text));
+
+/**
+ * Sides of one §10 item, a side being a package: the packages its text names, else those of the tasks that cite its
+ * IDs, else every package the plan's tasks own.
+ */
+export function itemSides(h, tasks, project = NO_PROJECT) {
+  const named = project.packages.filter((p) => names(h.text, p)).map((p) => p.dir);
+  if (named.length) return named;
+  const own = ownPackages(tasks.filter((t) => t.ids.some((id) => h.ids.includes(id))), project);
+  if (own.length) return own;
+  const all = ownPackages(tasks, project);
+  return all.length ? all : [project.packages[0].dir];
+}
+
+/** §10 items per side (`{ 'packages/api': ['H1', …] }`); a side with no item is left out. */
 export function handoffSides(plan) {
   const out = {};
-  for (const h of plan.handoff) for (const s of itemSides(h, plan.tasks)) (out[s] ??= []).push(h.id);
-  return out;
+  for (const h of plan.handoff) for (const s of itemSides(h, plan.tasks, plan.project)) (out[s] ??= []).push(h.id);
+  return Object.fromEntries(inOrder(plan.project, new Set(Object.keys(out))).map((s) => [s, out[s]]));
+}
+
+/** Test-writers that run at the same time: one per side, at most two in a wave. */
+export function testWaves(sides) {
+  const list = Object.keys(sides);
+  return Array.from({ length: Math.ceil(list.length / 2) }, (_, i) => list.slice(2 * i, 2 * i + 2));
+}
+
+/** A side given on the command line, by folder or by package name. */
+export function sideOf(plan, ref) {
+  const found = findPackages(plan.project, ref);
+  if (found.length !== 1) throw new Error(`unknown side '${ref}' (known: ${plan.project.packages.map((p) => p.dir).join(', ')})`);
+  return found[0].dir;
 }
 
 /**
  * test-writer slice: the §10 items, the planner's test-writer notes, §12 decisions, the spec text the
  * items cite plus every C-n, and where the code is. With `side`, only that side's items and Owns.
  */
-export function sliceHandoff(plan, spec, meta = {}, { side = null } = {}) {
-  if (side && !TEST_SIDES[side]) throw new Error(`unknown side '${side}' (known: ${SIDES.join(', ')})`);
-  const sidesOf = new Map(plan.handoff.map((h) => [h.id, itemSides(h, plan.tasks)]));
+export function sliceHandoff(plan, spec, meta = {}, { side: ref = null } = {}) {
+  const side = ref === null ? null : sideOf(plan, ref);
+  const sidesOf = new Map(plan.handoff.map((h) => [h.id, itemSides(h, plan.tasks, plan.project)]));
   const items = side ? plan.handoff.filter((h) => sidesOf.get(h.id).includes(side)) : plan.handoff;
   const contracts = [...spec.items.values()].filter((i) => i.kind === 'C').map((i) => i.id);
   const ids = [...items.flatMap((h) => h.ids), ...contracts];
-  const owns = (t) => (side ? t.owns.filter((o) => sideOfPath(o) === side) : t.owns);
-  const others = SIDES.filter((s) => s !== side);
+  const owns = (t) => (side ? t.owns.filter((o) => packagesOfEntry(o, plan.project).includes(side)) : t.owns);
+  const others = Object.keys(handoffSides(plan)).filter((s) => s !== side);
   return [
     `# Handoff slice — Plan ${plan.nnn ?? '?'} (test-writer${side ? ` · ${side}` : ''})`,
     ...headerLines(plan, meta, spec),
+    ...refLines(meta),
     ...(side
-      ? [`Your side: ${side} — test files only in ${TEST_SIDES[side].tests}. In parallel: test-writer ${others.join(', ')}. An item marked (both sides) is in both slices: test only this side's part.`]
-      : []),
+      ? [`Your side: ${side} — test files only in ${testPathsOf(side)}. Other sides: ${others.join(', ') || 'none'}. An item marked (several sides) is in each of their slices: test only this side's part.`]
+      : [`Test files only in ${testPathsOf('.')}.`]),
     '',
     '## Test-writer items (plan §10, verbatim)',
     ...(plan.handoffNotes ?? []).map((n) => `Note: ${n}`),
-    ...(items.length ? items.map((h) => `- ${handoffLine(h)}${side && sidesOf.get(h.id).length > 1 ? ' (both sides)' : ''}`) : ['none']),
+    ...(items.length ? items.map((h) => `- ${handoffLine(h)}${side && sidesOf.get(h.id).length > 1 ? ' (several sides)' : ''}`) : ['none']),
     '',
     '## Plan §12 — decisions (verbatim): the user\'s reading of the plan and spec — expected values follow them',
     ...decisionLines(plan.decisions ?? []),
@@ -675,7 +665,7 @@ export function sliceHandoff(plan, spec, meta = {}, { side = null } = {}) {
     '## Spec text for the cited IDs and every contract (verbatim)',
     specText(spec, ids),
     '',
-    `## Code under test (Owns per task${side ? `, ${side} side` : ''})`,
+    `## Code under test (Owns per task${side ? `, ${side}` : ''})`,
     ...plan.tasks.filter((t) => owns(t).length || !side).map((t) => `- ${t.id}: ${owns(t).map((o) => `\`${o}\``).join(', ') || '—'}`),
   ].join('\n');
 }
@@ -685,20 +675,6 @@ export function sliceIds(spec, ids) {
 }
 
 // ------------------------------------------------------------------------------------ owned paths
-
-const escapeRe = (s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
-
-function globToRegExp(glob) {
-  let re = '';
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
-    if (c === '*' && glob[i + 1] === '*') {
-      if (glob[i + 2] === '/') { re += '(?:.*/)?'; i += 2; } else { re += '.*'; i += 1; }
-    } else if (c === '*') re += '[^/]*';
-    else re += escapeRe(c);
-  }
-  return new RegExp(`^${re}$`);
-}
 
 /** Does an Owns entry cover the path? A file, a folder (with or without a trailing `/`) or a glob. */
 export function ownsMatch(p, entry) {
@@ -710,40 +686,23 @@ export function ownsMatch(p, entry) {
   return f === e || f.startsWith(`${e}/`);
 }
 
-const MIGRATIONS = 'server/src/db/migrations/';
-
-/** Changed paths a set of tasks owns; a task that runs `db:generate` also owns the new migrations. */
+/** Changed paths a set of tasks owns; a task that runs a migration generator also owns the migrations it writes. */
 export function ownedBy(changed, tasks) {
-  return changed.filter((p) => tasks.some((t) => t.owns.some((e) => ownsMatch(p, e)) || (t.dbGenerate && normPath(p).startsWith(MIGRATIONS))));
+  return changed.filter((p) => tasks.some((t) => t.owns.some((e) => ownsMatch(p, e)) || (t.generatesMigrations && isMigration(normPath(p)))));
 }
 
-// The test-writer paths of .claude/hooks/agent-guard.mjs (TEST_PATHS) — keep in sync.
-export const TEST_PATHS = [
-  /^server\/test\/.+/,
-  /^reviewer-core\/test\/.+/,
-  /^client\/src\/test\/.+/,
-  /^client\/src\/(.+\/)?[^/]+\.test\.tsx?$/,
-  /^mcp-server\/test\/.+/,
-  /^agent-runner\/src\/(.+\/)?[^/]+\.test\.ts$/,
-];
-
-// `<package>/INSIGHTS.md`: test-writer appends its insights there (engineering-insights step 3).
-const INSIGHTS_PATH = /^(?:client|server|reviewer-core|e2e|mcp-server|agent-runner)\/INSIGHTS\.md$/;
-
 /**
- * Changed paths that no task explains: not owned, not generated by a named command, not a test path.
- * With `allowTests` (the check after the test-writers) a test path and a package's INSIGHTS.md are fine.
+ * Changed paths that no task explains: not owned, not generated by a named command, not a test path. With `allowTests`
+ * (the check after test-writer) a test path is fine, and so is an INSIGHTS.md that existed before the run (`logs`).
  */
-export function untraced(changed, tasks, { exclude = [], allowTests = false } = {}) {
+export function untraced(changed, tasks, { exclude = [], allowTests = false, logs = [] } = {}) {
   const skip = new Set(exclude.map(normPath));
   return changed
     .map(normPath)
     .filter((p) => !skip.has(p) && !p.startsWith('.run-plan/'))
     .filter((p) => ownedBy([p], tasks).length === 0)
-    .filter((p) => !(allowTests && (TEST_PATHS.some((re) => re.test(p)) || INSIGHTS_PATH.test(p))));
+    .filter((p) => !(allowTests && (isTestPath(p) || (isInsightsLog(p) && logs.includes(p)))));
 }
-
-const literalPrefix = (e) => normPath(e).split('*')[0];
 
 /**
  * Can the Implementer groups run in parallel? Their Owns must not overlap (literal prefixes compared
@@ -773,35 +732,40 @@ export function groupsDisjoint(tasks) {
   return { ok: conflicts.length === 0, conflicts };
 }
 
-/** Packages whose checks the paths trigger, in check order; reviewer-core also triggers server and agent-runner. */
-export function packagesOf(paths) {
-  const set = new Set();
-  for (const p of paths) {
-    const top = normPath(p).split('/')[0];
-    if (PACKAGES.includes(top)) set.add(top);
-  }
-  if (set.has('reviewer-core')) set.add('server').add('agent-runner');
-  return PACKAGES.filter((p) => set.has(p));
-}
-
-/** The packages a run checks: those the tasks' Owns trigger and those whose typecheck or tests §9 names. */
-export function planPackages(plan) {
-  const set = new Set([...packagesOf(plan.tasks.flatMap((t) => t.owns)), ...plan.s9.suites.map((s) => s.pkg)]);
-  return PACKAGES.filter((p) => set.has(p));
-}
-
 // ------------------------------------------------------------------------------------ preflight
 
+const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** What each package of the plan offers: a short text per kind, its runner and how many test files it has. */
+function packageChecks(plan, dirs) {
+  const { project } = plan;
+  return dirs.map((dir) => {
+    const pkg = project.packages.find((p) => p.dir === dir);
+    const parts = KINDS.flatMap((kind) => {
+      const by = providerOf(project, pkg, kind);
+      const check = checkOf(project, by, kind);
+      if (!check) return [];
+      const text = check.state === 'ok' ? describeCheck(by, check) : `${check.state} (${clip(check.reason.replace(/;.*$/, ''), 70)})`;
+      return [`${kind}: ${text}${by !== pkg ? ' [root]' : ''}`];
+    });
+    const test = checkOf(project, providerOf(project, pkg, 'test'), 'test');
+    const runner = test.state === 'NOT FOUND' ? null : (test.tool ?? test.runner ?? 'unknown runner');
+    const usable = test.state === 'ok' || Boolean(test.setup);
+    return { dir, pm: pkg.pm, text: parts.join(' · '), runner, usable, reason: test.reason ?? '', setup: Boolean(test.setup), testFiles: test.runner === 'other' && test.testFiles ? test.testFiles : testFilesOf(project, pkg).length };
+  });
+}
+
 /**
- * Step 0 of /run-plan. result: OK | BLOCKED | DECISION (dirty working tree, the user decides).
- * `dirty` excludes the plan and its spec, which the user may have just approved.
+ * The gate before a run. result: OK | BLOCKED | DECISION (the user decides; `decisions` holds the questions).
+ * `dirty` excludes the plan and its spec, which the user may have just approved. `tests` is the user's answer about a
+ * package without tests: `write` (test-writer adds the first ones), `off`, or null when nobody asked yet.
  */
-export function preflightReport({ plan, spec, specPath = null, dirty = [], modeFlag = null, acceptDirty = false }) {
+export function preflightReport({ plan, spec, specPath = null, dirty = [], modeFlag = null, acceptDirty = false, tests = null }) {
   const blockers = [];
   const warnings = [];
   if (plan.status !== 'approved') blockers.push(`plan Status is '${plan.status ?? 'missing'}' — the user approves the plan first`);
   if (!plan.specId) {
-    blockers.push('the plan header names no spec (plans before 006) — /run-plan needs a spec with AC IDs');
+    blockers.push('the plan header names no spec — run-plan needs an approved spec with AC IDs');
   } else if (!spec) {
     blockers.push(`spec not found at the plan header's Path (${specPath ?? 'no Path'})`);
   } else {
@@ -817,7 +781,7 @@ export function preflightReport({ plan, spec, specPath = null, dirty = [], modeF
     if (!t.hasAcceptance) warnings.push(`${t.id} has no Acceptance`);
     if (!t.verify.length) warnings.push(`${t.id} has no Verify command`);
     if (!t.ids.length) warnings.push(`${t.id} cites no AC, NFR, C or U`);
-    if (t.stack) warnings.push(`${t.id} Verify/Acceptance needs the running stack — such checks belong in §9 as manual (stack)`);
+    if (t.stack) warnings.push(`${t.id} Verify/Acceptance needs the running application — such checks belong in §9 as manual (stack)`);
     if (spec) for (const id of t.ids) if (!spec.items.has(id)) warnings.push(`${t.id} cites ${id}, which the spec does not have`);
   }
 
@@ -837,49 +801,72 @@ export function preflightReport({ plan, spec, specPath = null, dirty = [], modeF
     ? Object.fromEntries(letters.map((g) => [g, plan.tasks.filter((t) => t.group === g).map((t) => t.id)]))
     : { single: plan.tasks.map((t) => t.id) };
 
+  const packages = planPackages(plan);
+  const checks = packageChecks(plan, packages);
+  const own = checks.filter((c) => ownPackages(plan.tasks, plan.project).includes(c.dir));
+  const untested = own.filter((c) => c.runner && c.usable && !c.testFiles);
+  const runnerless = own.filter((c) => !c.runner);
+  if (!plan.project.packages[0].manifest) warnings.push('no package.json in this project: typecheck, lint and tests are NOT FOUND');
+  else if (runnerless.length && tests !== 'off') warnings.push(`no test runner in ${runnerless.map((c) => c.dir).join(', ')}: test-writer can only return BLOCKED there`);
+  for (const c of own.filter((x) => x.runner && !x.usable)) warnings.push(`the tests of ${c.dir} cannot run: ${c.reason}`);
+  const outside = outsidePackages(plan);
+  if (outside.length) warnings.push(`no package.json above ${outside.slice(0, 3).join(', ')}: no checks are known for these files`);
+  if (checks.some((c) => c.setup)) warnings.push(`a test runner is not installed in ${checks.filter((c) => c.setup).map((c) => c.dir).join(', ')}: install the dependencies first, this script never does`);
+
+  const decisions = [];
+  if (dirty.length && !acceptDirty) decisions.push('the working tree has other changes: stop, or go on with --accept-dirty and count them as there before the run');
+  if (untested.length && tests === null) {
+    decisions.push(`no tests yet in ${untested.map((c) => `${c.dir} (${c.runner})`).join(', ')}: let test-writer add the first ones (--tests write), run without tests (--tests off), or stop`);
+  }
+
   const cited = new Set(plan.tasks.flatMap((t) => t.ids));
   const specIds = spec ? [...spec.items.values()].filter((i) => i.kind !== 'EC').map((i) => i.id).sort(byId) : [];
-  const result = blockers.length ? 'BLOCKED' : dirty.length && !acceptDirty ? 'DECISION' : 'OK';
+  const result = blockers.length ? 'BLOCKED' : decisions.length ? 'DECISION' : 'OK';
+  const testSides = handoffSides(plan);
   return {
     result,
     blockers,
+    decisions,
     warnings,
     parallel,
     reason,
     run,
     specIds,
     notCited: specIds.filter((id) => !cited.has(id)),
-    packages: planPackages(plan),
+    packages,
+    checks,
+    tests: { mode: tests ?? 'on', packages: Object.fromEntries(checks.map((c) => [c.dir, { runner: c.runner, files: c.testFiles }])) },
     it: plan.s9.it,
     manual: plan.s9.manual,
     stack: plan.s9.stack ?? [],
-    testSides: handoffSides(plan),
+    testSides,
+    testWaves: testWaves(testSides),
     dirty,
   };
 }
 
-const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-
-/** The `tests` line: one test-writer, or one per side in parallel when §10 has items on both sides. */
+/** The `tests` line: one test-writer, or one per package, at most two at a time. */
 function testsLine(r, handoffCount) {
   const sides = Object.entries(r.testSides ?? {});
+  if (r.tests?.mode === 'off') return 'off: no test-writer in this run';
   if (!handoffCount) return 'no §10 test-writer items';
   if (sides.length < 2) return `1 test-writer: ${handoffCount} H (${sides[0]?.[0] ?? '—'})`;
   const counts = new Map();
   for (const [, hs] of sides) for (const h of hs) counts.set(h, (counts.get(h) ?? 0) + 1);
-  const both = [...counts.values()].filter((n) => n > 1).length;
-  return `${sides.length} test-writers in parallel: ${sides.map(([s, hs]) => `${s} ${hs.length} H`).join(' ∥ ')} (${both} in both)`;
+  const several = [...counts.values()].filter((n) => n > 1).length;
+  const waves = r.testWaves.map((w) => w.map((s) => `${s} ${r.testSides[s].length} H`).join(' ∥ ')).join(' → ');
+  return `${sides.length} test-writers: ${waves} (${several} in several)`;
 }
 
 /** The `stack` line: the §9 checks that need the running stack, so the user can start it before the run. */
 function stackLine(stack) {
-  if (!stack.length) return 'none — no §9 check needs the running stack';
+  if (!stack.length) return 'none — no §9 check needs the running application';
   const shown = stack.slice(0, 2).map((s) => clip(s, 60)).join(' · ');
-  return `${stack.length} manual check${stack.length === 1 ? '' : 's'} need the running stack (./scripts/dev.sh; Docker for e2e): ${shown}${stack.length > 2 ? ` · +${stack.length - 2} more` : ''}`;
+  return `${stack.length} manual check${stack.length === 1 ? '' : 's'} need the running application (start it yourself, as the project describes): ${shown}${stack.length > 2 ? ` · +${stack.length - 2} more` : ''}`;
 }
 
-/** Console lines for a preflight report (at most ~15). */
-export function formatPreflight(r, { plan, spec, planPath, specPath, stateNote = '' }) {
+/** Console lines for a preflight report (about 20 at most). */
+export function formatPreflight(r, { plan, spec, planPath, specPath, stateNote = '', refsNote = '' }) {
   const count = (k) => r.specIds.filter((id) => id.startsWith(`${k}-`)).length;
   const ec = spec ? [...spec.items.values()].filter((i) => i.kind === 'EC').length : 0;
   const runLine = r.parallel
@@ -892,18 +879,22 @@ export function formatPreflight(r, { plan, spec, planPath, specPath, stateNote =
     `ids     AC ${count('AC')} · NFR ${count('NFR')} · C ${count('C')} · U ${count('U')} · EC ${ec} — not cited by any task: ${r.notCited.join(', ') || 'none'}`,
     `tasks   ${plan.tasks.map((t) => `${t.id}${t.group ? ` (${t.group})` : ''}`).join(' · ') || 'none'} · packages ${r.packages.join(', ') || 'none'}`,
     `run     ${runLine}`,
+    ...r.checks.slice(0, 3).map((c) => clip(`checks  ${c.dir} (${c.pm}) ${c.text}${c.runner ? ` · ${c.testFiles} test file${c.testFiles === 1 ? '' : 's'}` : ''}`, 400)),
+    ...(r.checks.length > 3 ? [`checks  … +${r.checks.length - 3} more packages`] : []),
     `§9      integration tests: ${r.it ? 'yes' : 'no'} · manual checks: ${r.manual}`,
     `stack   ${stackLine(r.stack ?? [])}`,
     `tests   ${testsLine(r, plan.handoff.length)}`,
     `tree    ${r.dirty.length ? `dirty (${r.dirty.length}): ${r.dirty.slice(0, 6).join(', ')}${r.dirty.length > 6 ? ', …' : ''}` : 'clean'} (plan and spec not counted)`,
+    ...(refsNote ? [`refs    ${refsNote}`] : []),
   ];
   for (const w of r.warnings.slice(0, 3)) out.push(`warn    ${w}`);
   if (r.warnings.length > 3) out.push(`warn    … +${r.warnings.length - 3} more`);
   for (const b of r.blockers) out.push(`block   ${b}`);
+  if (r.result === 'DECISION') for (const d of r.decisions) out.push(`decide  ${d}`);
   const verdict = {
     OK: `OK${stateNote ? ` — ${stateNote}` : ''}`,
     BLOCKED: 'BLOCKED — nothing runs; the reasons above go to the user',
-    DECISION: 'NEEDS DECISION — the working tree has other changes; ask the user, then re-run with --accept-dirty or stop',
+    DECISION: 'NEEDS DECISION — ask the user about the lines above, then run preflight again with the flags they chose, or stop',
   }[r.result];
   out.push(`result  ${verdict}`);
   return out;

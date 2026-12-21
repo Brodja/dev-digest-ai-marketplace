@@ -4,7 +4,7 @@
 // The stand-ins read comments of the project's own files:
 //   a test file       `// pass: <name>`, `// fail: <name>`, `// crash`, `// write: <path>` (the run changes that file)
 //   a source file     `// tsc: TS2322 <message>` (one type error)
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -125,16 +125,17 @@ export function binDir(commands) {
 }
 
 let shared = null;
-const managers = () => (shared ??= binDir({ npm: PM, pnpm: PM, yarn: PM }));
+// The stand-in for claude knows no installed plugins; the real one would be slow and would see the user's own.
+const managers = () => (shared ??= binDir({ npm: PM, pnpm: PM, yarn: PM, claude: "console.log('[]');" }));
 
 // ------------------------------------------------------------------------------------------ project
 
-const emptyConfig = path.join(tempDir('sdd-git-'), 'gitconfig');
-fs.writeFileSync(emptyConfig, '');
+const gitConfig = path.join(tempDir('sdd-git-'), 'gitconfig');
+fs.writeFileSync(gitConfig, '[core]\n\tautocrlf = false\n[init]\n\tdefaultBranch = main\n');
 
 /** Environment without the settings of the machine: git identity and config, colours, the parent test runner. */
 export function cleanEnv(extra = {}) {
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: emptyConfig, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com' };
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com' };
   for (const k of ['NODE_TEST_CONTEXT', 'NODE_OPTIONS', 'CLAUDE_PROJECT_DIR', 'CLAUDE_CONFIG_DIR', 'GIT_DIR', 'GIT_WORK_TREE']) delete env[k];
   return { ...env, ...extra };
 }
@@ -160,8 +161,7 @@ export function makeProject(files, { name = 'Sample Project', git: repo = true, 
     return r.stdout.replace(/\r/g, '');
   };
   if (repo) {
-    git('init', '-q', '-b', 'main');
-    git('config', 'core.autocrlf', 'false');
+    git('init', '-q');
     if (commit) { git('add', '-A'); git('commit', '-q', '-m', 'start'); }
   }
   return {
@@ -170,6 +170,12 @@ export function makeProject(files, { name = 'Sample Project', git: repo = true, 
     read: (rel) => fs.readFileSync(path.join(root, ...rel.split('/')), 'utf8'),
     json: (rel) => JSON.parse(fs.readFileSync(path.join(root, ...rel.split('/')), 'utf8')),
     exists: (rel) => fs.existsSync(path.join(root, ...rel.split('/'))),
+    /** The same as `run`, without blocking: tests of one file can run side by side. */
+    start: (rel, args = [], { cwd = '.', env: more = {}, path: dirs = [] } = {}) => new Promise((resolve) => {
+      execFile(process.execPath, [script(rel), ...args], { cwd: path.join(root, ...cwd.split('/')), encoding: 'utf8', maxBuffer: 64 << 20, env: withPath({ ...env, ...more }, dirs) }, (err, stdout, stderr) => {
+        resolve({ status: err ? err.code : 0, stdout, stderr, all: `${stdout}${stderr}` });
+      });
+    }),
     /** Run a script of the plugin in the project (or in `cwd`, relative to it): { status, stdout, stderr }. */
     run: (rel, args = [], { cwd = '.', env: more = {}, path: dirs = [] } = {}) => {
       const r = spawnSync(process.execPath, [script(rel), ...args], { cwd: path.join(root, ...cwd.split('/')), encoding: 'utf8', env: withPath({ ...env, ...more }, dirs) });
