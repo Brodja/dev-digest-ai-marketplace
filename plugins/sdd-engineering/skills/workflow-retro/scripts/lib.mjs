@@ -88,7 +88,7 @@ export function relPath(p, roots) {
   return OUTSIDE;
 }
 
-const SKIP_SEGMENT = /^(cd|export|set|fnm|source|Invoke-Expression|\$env:)/i;
+const SKIP_SEGMENT = /^(cd|export|set|fnm|nvm|source|Invoke-Expression|\$env:)/i;
 const ASSIGNMENTS = /^(?:\w+=(?:"[^"]*"|'[^']*'|[^\s"'])*\s*)+/; // `CI=1 pnpm test`, `S="…/scripts"`
 const LOOKS_LIKE_PATH = /^([a-zA-Z]:[\\/]|\/[a-zA-Z0-9._~-]|~|\.\.|\\\\)/;
 // A script of this plugin lies in the plugin cache after installation: its file name says enough.

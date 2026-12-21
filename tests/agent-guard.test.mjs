@@ -84,7 +84,7 @@ describe('callers that are not ours: exit 0 and silence, whatever they do', { co
     'the same short name in another plugin': { agent_type: 'other-team:implementer' },
     'our prefix inside another name': { agent_type: 'x-sdd-engineering:implementer' },
     'a variant in letter case': { agent_type: 'SDD-Engineering:Implementer' },
-    'a name we do not have': { agent_type: 'sdd-engineering:doc-writer' },
+    'a name we do not have': { agent_type: 'sdd-engineering:translator' },
     'a name with spaces around it': { agent_type: ' sdd-engineering:implementer ' },
     'a property of every object': { agent_type: 'sdd-engineering:constructor' },
     'agent_type that is not text': { agent_type: ['sdd-engineering:implementer'] },
