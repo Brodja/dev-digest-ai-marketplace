@@ -67,7 +67,7 @@ Groups: **R** reusable · **P** project-specific · **O** optional integration �
 | **All** | Product name; the product's secrets file path (→ "`.env*` and files that look like credentials"); the note about `cd` and a version manager; `hooks:` in agent frontmatter; `.claude/...` paths; bare agent names (→ scoped); mentions of `doc-writer`, `pr-self-review` and a security reviewer that does not exist; rules for old plan and spec formats |
 | `researcher` | Package map and "look here first" table, cloned-repositories folder, sample paths in the report template → "read the repository's instructions first, then map it" |
 | `architecture-reviewer` | Checks on the shared contracts folder, error class, prompt assembly, UI kit and data hooks → "rules in the repository's architecture docs", then the generic checks: ring direction, contract placement, vendor types crossing a port, coupling. Input is our scope output **or** a plain `git diff -U0` |
-| `severity.md` | Moves into the `architecture-reviewer` prompt (§4). Drop the list of known failing tests, contract file path, product-only CRITICAL items and a verdict string that is not in English. Keep the scale, NEW/OLD, a generic closed catalog, the mapping per skill, the skeptic questions |
+| `severity.md` | Moves into the `architecture-reviewer` prompt (§4). Drop the list of known failing tests, contract file path, product-only CRITICAL items and a verdict string that is not in English. Keep the scale, NEW/OLD, a generic closed catalog, the skeptic questions, and the mapping for the sources this agent has: gate, repository documents, its two skills. The rows for other skills served `pr-self-review`, which is not shipped |
 | `spec-creator` | 4 MCP tools and `ToolSearch`; the package → folder table; test levels tied to product helpers. The spec template becomes part of the prompt |
 | `implementation-planner` | Command table per package, contracts-folder and migration commands, stack start scripts, dependency-gate command → "commands found in the project (§8)"; the routing table becomes part of the prompt |
 | `implementer` | Package names and package managers, do-not-touch list, gate condition → read from the project's instructions; "read SKILL.md by path" → Skill tool (§4) |
@@ -236,6 +236,18 @@ P1–P5 ran on 2026-12-21 with Claude Code 2.1.333 on Windows, on four stub plug
 | P4 | Can a subagent load another plugin's skill and read plugin files without a permission prompt? | `--permission-mode manual`, with `--plugin-dir` and with a copy installed from a git marketplace | **Half.** The skill loads. `Read` of its reference file and of the agent's own `${CLAUDE_PLUGIN_ROOT}` file is refused in both cases. Fallback in §4 |
 | P5 | Is `Agent(research-tools:researcher)` read as an agent name? | `--agent sdd-engineering:spec-creator`, guard only logging | **Pass.** `researcher` ran; `Explore` was refused: "Available agents: research-tools:researcher" |
 | P6 | Do evals load dependencies? By default only the tested plugin is loaded | `claude plugin eval ./plugins/sdd-engineering --runs 1 --ablation none --max-cost-usd 1`, all four folders under `plugins:` in `prompt.md` | Not run yet: needs the real plugins. If it fails, test with `--plugin-dir` sessions |
+
+**Repeated on the real plugins** (2026-12-21, same version, main session on `haiku`, agents on `sonnet` from their frontmatter; a temporary NestJS repository whose folders are called `kitchen`, `hatch`, `pantry`, `window`):
+
+| Check | Result | Cost |
+|-------|--------|------|
+| P1: `architecture-reviewer` has the text of both skills | **Pass.** All 75 longer lines of both `SKILL.md` files (over 40 characters) are in the subagent's transcript, without a tool call that reads them; a third skill, as a control, is not there | In the next rows |
+| Diff with two violations | **Pass,** 2 of 2 runs: the database client in business logic is CRITICAL, the library type in a port is WARNING | $0.06, $0.05 |
+| The same diff, no architecture documents | **Pass.** Both found, both WARNING, "none found" in the report | $0.04 |
+| Clean diff | **Pass,** 2 of 2 runs: CLEAN | $0.04, $0.05 |
+| `researcher` on a question about code | **Pass.** Every cited line exists, file hashes unchanged | $0.07 |
+
+P2–P6 are still to be repeated: they need `sdd-engineering`.
 
 Also seen: installing `sdd-engineering` from git brought in its three dependencies from their tags (`1.0.0-<commit>`) with no errors. Not verified: the optional allow rule for the plugin cache, `Read(~/.claude/plugins/cache/dev-digest-ai-marketplace/**)`.
 
