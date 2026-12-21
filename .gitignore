@@ -1,0 +1,21 @@
+# dependencies and builds
+node_modules/
+dist/
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# local runs
+*.log
+*-workspace/
+**/evals/results/
+.run-plan/
+
+# personal settings
+.claude/settings.local.json
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
