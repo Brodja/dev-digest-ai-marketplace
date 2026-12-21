@@ -19,6 +19,14 @@
   ],
   "dependencies": [
     { "name": "engineering-standards", "version": "^1.0.0" },
-    { "name": "research-tools", "version": "^1.0.0" }
-  ]
+    { "name": "research-tools", "version": "^1.0.0" },
+    { "name": "architecture-review", "version": "^1.0.0" }
+  ],
+  "metadata": {
+    "ownSkills": [
+      "run-plan",
+      "workflow-retro",
+      "engineering-insights"
+    ]
+  }
 }
