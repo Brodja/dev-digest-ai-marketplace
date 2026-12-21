@@ -4,7 +4,7 @@ Notes for people. The rules that the agent follows are in [SKILL.md](SKILL.md) a
 
 - **Scope:** the layering of backend code: onion, hexagonal (ports and adapters), clean and similar styles, in any framework. The examples are in TypeScript.
 - **Out of scope:** front-end code → `engineering-standards:frontend-architecture`. Fastify mechanics → `engineering-standards:fastify-best-practices`. Drizzle syntax → `engineering-standards:drizzle-orm-patterns`.
-- **Origin:** ours. The first version came from the material of a course; we rewrote it for one backend, whose folders and exceptions it described, and then for this plugin: the rules stayed, the facts about that backend were replaced by the step "map the rings onto this project".
+- **Origin:** ours. The first version came from the material of a course and was rewritten for a real project. This version keeps the rules and leaves out everything about that project: the step "map the rings onto this project" takes its place.
 
 ## Files
 

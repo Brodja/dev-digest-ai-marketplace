@@ -30,13 +30,13 @@ A project may be sliced by feature first (`orders/`, `billing/`) and by ring ins
 - Name what the app needs, not the vendor: `PaymentGateway`, not `StripeClient`.
 - The parameters and results are types of our own. If replacing the library would change the interface, the library leaks.
 - A port is small: the methods that the application calls, not everything that the SDK offers.
-- Shared data shapes (contracts, DTOs) belong here too. One canonical definition; if another package needs a copy, both change in the same change set.
+- Shared data shapes (contracts, DTOs) belong here too. One canonical definition; if a copy exists elsewhere, both change in the same change set.
 - **Internal port:** an interface used by one module only may be declared next to its implementation. When a second module needs it, it moves to the shared ports.
 
 ## 3. Application
 
 - A service receives its ports through the constructor or as arguments, and orchestrates them.
-- **A service that another module needs is published**: exported from the module or bound in the composition root. It takes a small type with the dependencies it needs instead of the whole container, so that the root can build it without a new cycle.
+- **A service that another module needs is published**: exported from the module or bound in the composition root. It asks for the dependencies it needs, not for the whole container.
 - It throws errors of the application (`OrderNotFound`), not HTTP errors and not errors of a library.
 - **Common drift:** routes that query the database directly because the module never got a service. Do not copy it: the first new query is the moment to add the service and the repository.
 
@@ -68,7 +68,7 @@ One adapter per external tool. Examples of tools and the ports in front of them:
 
 ## 5. Composition root
 
-- Creates adapters and repositories, usually lazily, and binds them to the ports. Tests replace any of them here.
+- Creates adapters and repositories and binds them to the ports. Tests replace any of them here.
 - It can be one container file or one wiring file per module (a NestJS module that says `{ provide: PAYMENT_GATEWAY, useClass: StripePaymentGateway }` is such a file).
 - Only wiring: no business decisions, no queries.
 - Cross-cutting code (configuration, logging, error base classes, retries) is not a feature. Modules may import it.

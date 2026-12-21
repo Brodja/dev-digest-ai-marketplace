@@ -4,7 +4,7 @@
 
 ## Steps
 
-1. **Server data out of the component.** Never fetch in a component: add or extend a hook or function in the data layer of the project. After a mutation, refresh the same data that the reading code uses (with a query library: invalidate the same query key).
+1. **Server data out of the client component.** Don't call `fetch` or the API client there: add or extend a hook or function in the data layer of the project. In a server component follow what the project does. After a mutation, refresh the same data that the reading code uses (with a query library: invalidate the same query key).
 2. **Sub-UI → a child folder.** An inner section goes to `<Parent>/_components/<Child>/`. The parent imports `./_components/<Child>`. Example: an `OrderDrawer` with the children `ItemsSection`, `PaymentSection` and `HistorySection`.
 3. **A standalone piece → a route sibling.** If the extracted piece makes sense alone (it renders one entity, could be tested alone), make it a sibling among the route's components instead, even when it has one importer today. Example: `ShipmentCard` next to `ShipmentsTab`.
 4. **Pure logic → `helpers.ts`, values → `constants.ts`, styles → the form the project uses**, in the same folder, with the test next to them if the project colocates tests.

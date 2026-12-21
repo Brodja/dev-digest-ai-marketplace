@@ -35,7 +35,7 @@ Move one step at a time, and only when a real consumer appears. If the project g
 
 - `<Name>/helpers.ts` — pure functions for that component or route. No React, no fetch.
 - `src/lib/<topic>.ts` — pure or app-wide code shared across features, plus providers and contexts. It imports neither shared components nor pages.
-- The data layer, for example `src/lib/hooks/<domain>.ts` — every hook that reads or changes server data, grouped by domain. Code outside this layer does not use the API client, except for its error type in error checks.
+- The data layer, for example `src/lib/hooks/<domain>.ts` — every hook that reads or changes server data, grouped by domain. Client code outside this layer does not use the API client.
 - The design system — generic primitives without business words in their names. An `OrderStatusBadge` never goes there; a `Badge` does.
 
 ## Naming
@@ -54,7 +54,7 @@ Every older code base has places that break its own rules. Look at the majority,
 | Mixed folder names | A few kebab-case folders among PascalCase ones, or the reverse | The dominant or documented style |
 | Deep relative imports | `../../../` although an alias is configured | The alias |
 | A shared folder that is not shared | A component in `src/components/` with one importer or none | Promote by the ladder; don't infer "shared" from the location |
-| A loose file with several tiny components | `atoms.tsx`, `parts.tsx` in one component folder | Fine for a few tiny pieces; otherwise one folder per child |
+| A loose file with several tiny components | A file such as `parts.tsx` in one component folder | Fine for a few tiny pieces; otherwise one folder per child |
 | Two ways to call the server | Hooks for most domains, `fetch` in some components | The data layer |
 
 Report drift that you had to touch in one line. Repairing it is a separate change.

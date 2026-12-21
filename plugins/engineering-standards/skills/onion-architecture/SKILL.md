@@ -22,7 +22,7 @@ Rings, centre first: **core** → **ports** → **application** → **infrastruc
 | Transport | Routes, controllers, resolvers, queue consumers, CLI commands | Adapters, repositories, the database client |
 | Composition root | The container, the wiring files, `main` | — (binds everything) |
 
-Per-ring detail, usual folder names and an add-a-dependency recipe: [layer-map.md](layer-map.md).
+Per-ring detail, usual folder names and an add-a-dependency recipe: [layer-map.md](layer-map.md). If a linked file cannot be read, this page is enough to place and review code.
 
 ## First — map the rings onto this project
 

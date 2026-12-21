@@ -23,7 +23,7 @@ This skill decides **where code lives** in a React front end and how to split it
 | An inner section, meaningless outside its parent | `<Parent>/_components/<Child>/` | A sibling or a shared component that only makes sense inside one parent |
 | Used by 2+ pages of one section | The components folder of that section | A copy in each page |
 | Used by 2+ pages | The shared components, for example `src/components/<Name>/` | One route imports from the private folder of another route |
-| Server read or mutation | The data layer of the project: a hook or function per domain over one API client | `fetch`, `axios` or the API client called inside a component |
+| Server read or mutation | The data layer of the project: a hook or function per domain over one API client | `fetch`, `axios` or the API client called inside a client component |
 | Component-local React logic | `<Name>/hooks/use<Thing>.ts` | A global hook with one importer |
 | Pure logic of one component | `<Name>/helpers.ts` | Calculations inside JSX, or a global utility with one importer |
 | Pure logic used in 2+ places | `src/lib/<topic>.ts` | The same function copied, or a shared component that exports helpers |
@@ -35,7 +35,7 @@ This skill decides **where code lives** in a React front end and how to split it
 
 1. **Direction:** `pages and routes → shared components → lib (hooks, helpers, API client) → design system and vendor code`. `lib` never imports components or pages, shared components never import from a route folder, and one route never imports from the private folder of another.
 2. **Colocate first.** Move a piece out of its route only when a *second page* imports it, and no higher than needed.
-3. **One way to the server.** Components read and write server data only through the data layer of the project. After a mutation, the code that reads the same data is refreshed through the same layer.
+3. **One way to the server.** Client components read and write server data only through the data layer of the project. A server component may fetch directly when the project does it that way. After a mutation, the code that reads the same data is refreshed through the same layer.
 4. **New folders and files follow the dominant naming** of the project; without one, PascalCase for component folders and kebab-case for `lib/` files. Don't copy legacy names, and don't rename them in passing.
 5. **Imports that leave the component's own folder use the path alias** when the project has one (`paths` in `tsconfig.json`), never `../../../`.
 6. **Don't slip in a new structural pattern with a feature.** A first `features/` folder, a global `utils/`, route groups, server actions, route handlers or a second styling system in a project that has none is an architecture change: propose it separately.
@@ -47,3 +47,5 @@ This skill decides **where code lives** in a React front end and how to split it
 - The usual folder map, the promotion ladder, `helpers` vs `lib`, naming, drift → [folder-structure.md](folder-structure.md)
 - Splitting a large component, step by step → [component-organization.md](component-organization.md)
 - Next.js App Router: private folders, page-level files, patterns that need a decision → [nextjs-organization.md](nextjs-organization.md)
+
+If a linked file cannot be read, this page is enough to place and review code.

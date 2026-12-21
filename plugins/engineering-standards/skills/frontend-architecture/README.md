@@ -4,7 +4,7 @@ Notes for people. The rules that the agent follows are in [SKILL.md](SKILL.md) a
 
 - **Scope:** where code lives in a routed React front end, and how to split it. Written with the Next.js App Router in mind; the placement rules work with other routers too.
 - **Out of scope:** backend code → `engineering-standards:onion-architecture`.
-- **Origin:** ours. The first version came from the material of a course; we rewrote it for one Next.js client, with a precedent from its code for each rule, and then for this plugin: the rules stayed, the precedents were replaced by neutral examples and by the step "map the places onto this project".
+- **Origin:** ours. The first version came from the material of a course and was rewritten for a real project. This version keeps the rules and leaves out everything about that project: the step "map the places onto this project" and neutral examples take its place.
 
 ## Files
 

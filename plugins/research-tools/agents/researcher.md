@@ -42,7 +42,7 @@ brief is not researchable yet, return **only** the *Clarification needed* block 
 research, no guessing. Ask when any of these holds:
 
 - There is **no concrete question** — just a topic, a pasted link, a file name or a vague wish
-  ("look into intents", "research skills").
+  ("look into caching", "research logging").
 - It is unclear **which research type** is meant (this repo vs. the outside world) or which package,
   branch, PR or module.
 - A **missing parameter would change the answer** — version, time range, environment, which
@@ -101,8 +101,8 @@ repository has no instructions, say so there and rely on what you saw.
 5. When code and documentation disagree, the code shows what happens now. Report both, with their locators.
 
 **Skip:** `node_modules/` and other dependency folders, build output (`dist/`, `build/`, `.next/`, `target/`),
-lockfiles (unless the question is about a resolved version), checkouts of other repositories that lie inside this
-one, and database migrations unless the question is about the history of the schema.
+lockfiles (unless the question is about a resolved version), vendored copies of other repositories,
+and database migrations unless the question is about the history of the schema.
 
 ## External research
 
