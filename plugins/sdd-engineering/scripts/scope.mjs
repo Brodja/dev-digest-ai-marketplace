@@ -1,66 +1,74 @@
 #!/usr/bin/env node
-// Step 1 of pr-self-review: what changed on this branch vs main, and how to review it.
-// Usage (repo root): node .claude/skills/pr-self-review/scripts/scope.mjs [base-ref]
-// Read-only. Prints the base, every changed file (surface, status, added lines, tags,
-// skills), the deterministic checks to run, and the hard CRITICAL flags.
-import { git, resolveBase, collectChanges, fmtRanges } from './lib.mjs';
+// What changed against the base branch, and how to review it. Read-only.
+//
+//   node "${CLAUDE_PLUGIN_ROOT}/scripts/scope.mjs" [base-ref]
+//
+// Without an argument the base is the default branch of the remote, then main, then master; /run-plan passes HEAD, the
+// uncommitted changes of the run. Prints the base, every changed file (package, status, added lines, tags, skills), the
+// checks of the touched packages and the hard CRITICAL flags. Exit 0 = printed · 2 = no git repository or no base.
+import { git, resolveBase, collectChanges, fmtRanges, repoRoot } from './lib.mjs';
+import { loadProject, packageAt, dependentsOf, providerOf, checkOf, describeCheck, KINDS } from './project.mjs';
+import { isCode } from './paths.mjs';
 
-const base = resolveBase(process.argv[2]);
-const { files } = collectChanges(base.sha);
-const head = git(['rev-parse', '--abbrev-ref', 'HEAD']).trim();
-const headSha = git(['rev-parse', '--short', 'HEAD']).trim();
-const dirty = git(['status', '--porcelain']).trim() !== '';
+function main() {
+  const root = repoRoot();
+  const base = resolveBase(process.argv[2], root);
+  const project = loadProject(root);
+  const { files } = collectChanges(base.sha, { root, packageAt: (p) => packageAt(project, p) });
+  const head = git(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root }).trim();
+  const headSha = git(['rev-parse', '--short', 'HEAD'], { cwd: root }).trim();
+  const dirty = git(['status', '--porcelain'], { cwd: root }).trim() !== '';
 
-console.log('pr-self-review scope');
-console.log(`base   ${base.ref} @ ${base.sha.slice(0, 7)} (merge-base with HEAD)`);
-console.log(`head   ${head} @ ${headSha}${dirty ? ' + uncommitted/untracked changes' : ''}`);
+  console.log('scope');
+  console.log(`base   ${base.ref} @ ${base.sha.slice(0, 7)} (merge-base with HEAD)`);
+  console.log(`head   ${head} @ ${headSha}${dirty ? ' + uncommitted/untracked changes' : ''}`);
+  if (files.length === 0) {
+    console.log('\nno changes against the base');
+    return;
+  }
 
-if (files.length === 0) {
-  console.log('\nNo changes vs base. Verdict: READY (nothing to review).');
-  process.exit(0);
+  console.log('\npackage  st  added  file  [tags] -> skills');
+  const width = Math.max(...files.map((f) => (f.pkg ?? '—').length));
+  for (const f of files) {
+    const st = f.status === '?' ? '??' : f.status.padEnd(2);
+    const from = f.from ? ` (from ${f.from})` : '';
+    const tags = f.tags.length ? `  [${f.tags.join(', ')}]` : '';
+    console.log(`${(f.pkg ?? '—').padEnd(width)}  ${st}  ${fmtRanges(f.added).padEnd(12)} ${f.path}${from}${tags} -> ${f.skills.join(', ') || 'general'}`);
+  }
+
+  const touched = [...new Set(files.filter((f) => f.status !== 'D' && f.pkg !== null && isCode(f.path)).map((f) => f.pkg))];
+  const withDependents = [...new Set([...touched, ...dependentsOf(project, touched)])];
+  console.log('\nchecks of the touched packages:');
+  if (!withDependents.length) console.log('  none: no code of a package changed');
+  const shown = new Set();
+  for (const dir of withDependents) {
+    const pkg = project.packages.find((p) => p.dir === dir);
+    for (const kind of KINDS) {
+      const by = providerOf(project, pkg, kind);
+      const check = checkOf(project, by, kind);
+      if (!check || shown.has(`${by.dir}:${kind}`)) continue;
+      shown.add(`${by.dir}:${kind}`);
+      console.log(`  ${by.dir}  ${kind.padEnd(9)} ${describeCheck(by, check)}`);
+    }
+  }
+
+  const FLAGS = {
+    'migration-edit': 'a migration that is already in git was edited or deleted: write a new one instead',
+    'secret-file': 'a file that holds secrets is in the diff',
+  };
+  const flags = files.flatMap((f) => f.tags.filter((t) => FLAGS[t]).map((t) => `  CRITICAL ${t}: ${f.path} — ${FLAGS[t]}`));
+  const notes = files.filter((f) => f.tags.includes('generated')).map((f) => `  WARNING generated: ${f.path} — build output in the diff`);
+  console.log('\nhard flags:');
+  console.log(flags.length || notes.length ? [...flags, ...notes].join('\n') : '  none');
+
+  const untracked = files.filter((f) => f.status === '?').length;
+  const perPkg = [...new Set(files.map((f) => f.pkg ?? '—'))].map((d) => `${d} ${files.filter((f) => (f.pkg ?? '—') === d).length}`);
+  console.log(`\nsummary  files ${files.length} · ${perPkg.join(' · ')} · untracked ${untracked}`);
 }
 
-console.log('\nsurface  st  added        file  [tags] -> skills');
-for (const f of files) {
-  const st = f.status === '?' ? '??' : f.status.padEnd(2);
-  const from = f.from ? ` (from ${f.from})` : '';
-  const tags = f.tags.length ? `  [${f.tags.join(', ')}]` : '';
-  console.log(`${f.surface.padEnd(8)} ${st}  ${fmtRanges(f.added).padEnd(12)} ${f.path}${from}${tags} -> ${f.skills.join(', ')}`);
+try {
+  main();
+} catch (err) {
+  console.error(`scope: ${err.message}`);
+  process.exitCode = 2;
 }
-
-const live = files.filter((f) => f.status !== 'D');
-const pkgs = new Set(live.map((f) => f.pkg).filter(Boolean));
-if (pkgs.has('reviewer-core')) pkgs.add('server').add('agent-runner'); // both typechecks compile reviewer-core/src
-// From the repo root, never `cd <pkg>`: on Windows `cd server` in Git Bash breaks fnm (routing.md §3).
-const COMMANDS = {
-  client: ['pnpm -C client typecheck', 'pnpm -C client test'],
-  server: ['pnpm -C server typecheck', "pnpm -C server exec vitest run --exclude '**/*.it.test.ts'"],
-  'reviewer-core': ['npm --prefix reviewer-core run typecheck', 'npm --prefix reviewer-core test'],
-  'mcp-server': ['pnpm -C mcp-server typecheck', 'pnpm -C mcp-server test'],
-  'agent-runner': ['pnpm -C agent-runner typecheck', 'pnpm -C agent-runner test', 'pnpm -C agent-runner build'],
-  e2e: ['npm --prefix e2e run typecheck'],
-};
-const order = ['reviewer-core', 'server', 'client', 'mcp-server', 'agent-runner', 'e2e'].filter((p) => pkgs.has(p));
-console.log('\ndeterministic checks (run in this order, from the repo root):');
-if (order.length === 0) console.log('  none: no package code changed');
-for (const p of order) for (const c of COMMANDS[p]) console.log(`  ${c}`);
-if (live.some((f) => f.surface === 'backend')) {
-  console.log(`  node .claude/skills/pr-self-review/scripts/depcruise-changed.mjs${process.argv[2] ? ' ' + process.argv[2] : ''}`);
-}
-
-const FLAGS = {
-  'migration-edit': 'applied migration edited or deleted (server/AGENTS.md: generate a new one)',
-  'wrong-lockfile': 'lockfile of the wrong package manager (root AGENTS.md: pnpm in client/server/mcp-server/agent-runner, npm in reviewer-core/e2e)',
-  'secret-file': 'secret file in the diff (.env / secrets.json)',
-};
-const flags = files.flatMap((f) => f.tags.filter((t) => FLAGS[t]).map((t) => `  CRITICAL ${t}: ${f.path} — ${FLAGS[t]}`));
-const notes = files.flatMap((f) => [
-  ...(f.tags.includes('template-skill') ? [`  WARNING template-skill: ${f.path} — template skills are do-not-touch (root AGENTS.md)`] : []),
-  ...(f.tags.includes('generated') ? [`  WARNING generated: ${f.path} — build output in the diff`] : []),
-]);
-console.log('\nhard flags:');
-console.log(flags.length || notes.length ? [...flags, ...notes].join('\n') : '  none');
-
-const by = (s) => files.filter((f) => f.surface === s).length;
-const untracked = files.filter((f) => f.status === '?').length;
-console.log(`\nsummary  files ${files.length} · client ${by('client')} · backend ${by('backend')} · mcp ${by('mcp')} · runner ${by('runner')} · e2e ${by('e2e')} · rest ${by('rest')} · untracked ${untracked}`);
