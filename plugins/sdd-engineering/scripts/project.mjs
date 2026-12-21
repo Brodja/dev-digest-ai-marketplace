@@ -148,9 +148,16 @@ export function binOf(project, dir, pkgName, command = pkgName) {
   return abs && isFile(abs) ? abs : null;
 }
 
+const pathAnswers = new Map(); // reading one plan asks for the same few tools many times
 export function onPath(tool) {
+  const dirs = process.env.PATH ?? process.env.Path ?? '';
+  const key = `${tool}\n${dirs}`;
+  if (!pathAnswers.has(key)) pathAnswers.set(key, findOnPath(tool, dirs));
+  return pathAnswers.get(key);
+}
+function findOnPath(tool, dirs) {
   const exts = process.platform === 'win32' ? (process.env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';') : [''];
-  return (process.env.PATH ?? process.env.Path ?? '').split(path.delimiter).some((d) => d && exts.some((e) => isFile(path.join(d, tool + e.toLowerCase())) || isFile(path.join(d, tool + e))));
+  return dirs.split(path.delimiter).some((d) => d && exts.some((e) => isFile(path.join(d, tool + e.toLowerCase())) || isFile(path.join(d, tool + e))));
 }
 
 const SHELL_WORDS = new Set(['echo', 'exit', 'cd', 'true', 'false', 'test', '[', 'set', 'export', 'node']);
