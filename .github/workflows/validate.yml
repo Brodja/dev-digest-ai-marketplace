@@ -1,0 +1,45 @@
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  # The only place that pins the Claude Code version of CI.
+  CLAUDE_CODE_VERSION: "2.1.333"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the validator compares released versions with their tags
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Tests
+        run: npm test
+
+      - name: Marketplace validator
+        run: npm run validate
+
+      - name: Install Claude Code
+        run: npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+
+      - name: Validate the catalog
+        run: claude plugin validate . --strict
+
+      - name: Validate every plugin
+        run: |
+          for plugin in plugins/*/; do
+            claude plugin validate "$plugin" --strict
+          done

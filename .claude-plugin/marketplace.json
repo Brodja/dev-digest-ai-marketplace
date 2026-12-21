@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "dev-digest-ai-marketplace",
+  "description": "Claude Code plugins for spec-driven development: engineering standards, research, architecture review and the SDD workflow.",
+  "owner": {
+    "name": "Brodja",
+    "url": "https://github.com/Brodja"
+  },
+  "plugins": [
+    {
+      "name": "engineering-standards",
+      "source": "./plugins/engineering-standards"
+    },
+    {
+      "name": "research-tools",
+      "source": "./plugins/research-tools"
+    },
+    {
+      "name": "architecture-review",
+      "source": "./plugins/architecture-review"
+    },
+    {
+      "name": "sdd-engineering",
+      "source": "./plugins/sdd-engineering"
+    }
+  ]
+}

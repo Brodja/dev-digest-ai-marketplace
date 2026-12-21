@@ -1,0 +1,7 @@
+# The last matching line wins. One line per plugin, so that each can get its own owner later.
+*                                @Brodja
+/plugins/engineering-standards/  @Brodja
+/plugins/research-tools/         @Brodja
+/plugins/architecture-review/    @Brodja
+/plugins/sdd-engineering/        @Brodja
+/.github/                        @Brodja

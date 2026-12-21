@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "architecture-review",
+  "version": "1.0.0",
+  "description": "A read-only reviewer that checks a change set against layer rules and the architecture documents of the repository.",
+  "author": {
+    "name": "Brodja",
+    "url": "https://github.com/Brodja"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/Brodja/dev-digest-ai-marketplace/tree/main/plugins/architecture-review",
+  "repository": "https://github.com/Brodja/dev-digest-ai-marketplace",
+  "keywords": [
+    "architecture",
+    "review",
+    "read-only",
+    "agent"
+  ]
+}
