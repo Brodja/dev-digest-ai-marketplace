@@ -88,7 +88,7 @@ Groups: **R** reusable · **P** project-specific · **O** optional integration �
 | Question | Answer | Basis |
 |----------|--------|-------|
 | Does `skills:` of an agent accept a skill of another plugin (`engineering-standards:zod`)? | Yes, when the agent runs as a subagent. When it runs as the session (`--agent`), nothing is preloaded. A missing skill gives only a debug-log warning | [Documented](https://code.claude.com/docs/en/sub-agents#preload-skills-into-subagents) in general; P1, P2 |
-| How does an agent read such a skill on demand? | With the Skill tool and the scoped name, in both modes, without a permission prompt | P2, P4 |
+| How does an agent read such a skill on demand? | With the Skill tool and the scoped name, in both modes, without a permission prompt. A reference file of it in the plugin cache needs a permission, or the rule `Read(~/.claude/plugins/cache/<marketplace>/**)` | P2, P4 |
 | What is `agent_type` in a hook for a plugin agent? | Always the scoped name, `sdd-engineering:implementer`: as a subagent, with `--agent`, and even when started by the bare name. `agent_id` is present only for subagents | [Documented](https://code.claude.com/docs/en/hooks#subagentstart); P3 |
 | Can a component read files of another plugin? | Not by a relative path: [plugin folders are copied one by one](https://code.claude.com/docs/en/plugins/loading#in-place-and-copied-plugins). Even an agent's own `${CLAUDE_PLUGIN_ROOT}` file and the reference files of a loaded skill are outside the project, so `Read` asks for permission, and is refused when nobody can answer | Documented; P4 |
 
@@ -96,7 +96,7 @@ Groups: **R** reusable · **P** project-specific · **O** optional integration �
 - `spec-creator`, `implementation-planner`, `implementer` and `test-writer` get the `Skill` tool. The guard hook allows them only `engineering-standards:*` and `sdd-engineering:engineering-insights`. Copies, symlinks and cache paths were rejected: a second copy, or a path with a version.
 - `skills:` stays in the frontmatter. `spec-creator` and `implementation-planner`, which usually run with `--agent`, start with the step "load the listed skills with the Skill tool unless their text is already in your context".
 - Text that one agent always needs goes into its prompt instead of a separate file: the severity scale, the spec template, the routing table.
-- Reference files of skills: `run-plan` preflight finds the plugin folders with `claude plugin list --json` (`installPath`) and copies the files needed by the plan into `.run-plan/<NNN>/refs/`; with `--plugin-dir` this step is skipped. Outside `run-plan` the agent works from `SKILL.md`, and the user may approve a read. READMEs show an optional allow rule.
+- Reference files of skills: `run-plan` preflight finds the plugin folders with `claude plugin list --json` (`installPath`) and copies the files of the skills that the tasks name, and of those that implementer and test-writer preload, into `.run-plan/<NNN>/refs/`; with `--plugin-dir`, or without the `claude` command, this step is skipped with a message. Outside `run-plan` the agent works from `SKILL.md`, and the user may approve a read. READMEs show an optional allow rule.
 - `architecture-reviewer`, `plan-verifier` and `researcher` stay without `Skill`; the reviewer always runs as a subagent, where preloading works.
 
 ## 5. Hidden links
@@ -132,7 +132,7 @@ Files a component reads or runs outside its own folder.
 | `researcher` (sonnet) | Read, Glob, Grep, WebSearch, WebFetch; writes, Bash, Skill disallowed | Same | — (no hook) | The tool list is enough |
 | `architecture-reviewer` (sonnet) | Read, Glob, Grep; the rest disallowed + read-only hook | Same tools | — (no hook) | The tool list is enough |
 | `plan-verifier` (sonnet) | Read, Glob, Grep; the rest disallowed + read-only hook | Same tools | Nothing | Every routed tool, as a second check |
-| `spec-creator` (opus) | Read, Glob, Grep, Write, Edit, Agent(researcher), AskUserQuestion, ToolSearch, 4 MCP tools | − ToolSearch, − MCP, + Skill; Agent(research-tools:researcher) | `docs/specs/**/*.md` except the template | Bash, every other agent |
+| `spec-creator` (opus) | Read, Glob, Grep, Write, Edit, Agent(researcher), AskUserQuestion, ToolSearch, 4 MCP tools | − ToolSearch, − MCP, + Skill; Agent(research-tools:researcher) | `docs/specs/**/*.md` except `TEMPLATE.md` and `README.md` | Bash, every other agent |
 | `implementation-planner` (opus) | Read, Glob, Grep, Write, Edit, Agent(researcher), AskUserQuestion | + Skill; Agent(research-tools:researcher) | `docs/plans/**/*.md` | Bash, every other agent |
 | `implementer` (sonnet) | Read, Glob, Grep, Edit, Write, Bash | + Skill | Project files | Lockfiles, `.env*`, migrations tracked in git, `.claude/`, specs, plans, generated output; git commands that change history or the branch; `docker compose down -v` |
 | `test-writer` (sonnet) | Read, Glob, Grep, Write, Edit, Bash | + Skill | `*.test.*`, `*.spec.*`, files in `test/`, `tests/`, `__tests__/` | Production code and everything blocked for the implementer |
@@ -162,12 +162,14 @@ The agents get `Skill` already in the transfer commit, so the optimisation befor
 | Run state and reports | `.run-plan/<NNN>/`: state, slices, logs, `summary.md`; ignores itself in git. Agent reports go to the chat |
 | Retro, insights | One row in `docs/retros/ledger.md`. Insights are appended only where an `INSIGHTS.md` exists; otherwise they are listed in the summary |
 | Project rules | `CLAUDE.md`, `AGENTS.md`, `README.md`, architecture docs, ADRs. None found → say so and use the general skills; layer findings are then at most WARNING |
-| Where commands come from | 1. §9 of the plan, which the planner fills from the project's instructions. 2. Scripts in the nearest `package.json`, package manager by lockfile. 3. Nothing → `NOT FOUND`. Commands are never invented and dependencies never installed |
+| Where commands come from | 1. §9 of the plan, which the planner fills from the project's instructions: a script it names (`test:unit`) is the check of its kind in the whole run. 2. Scripts in the nearest `package.json`, then in the root of the workspace; package manager by lockfile. 3. Nothing → `NOT FOUND`. Commands are never invented and dependencies never installed |
+| Which commands of §9 run | A plan is text, so only an allowlist runs, without shell operators: scripts of `package.json`, known test runners and `tsc --noEmit` from `node_modules`, read-only git. Scripts that start a server, publish or change data, and everything else, are `NOT RUN` with the reason. A dependency-cruiser command is a script of `package.json`, or the gate below |
 | Type check | A `typecheck`-like script, else the local TypeScript with `--noEmit`, else `NOT FOUND` |
 | Test runner | Vitest or Jest: compared failure by failure. Any other: exit code only, and the report says so |
 | No tests | Runner but no test files: the baseline says "no tests", not "failed" (Jest exits with an error here), and preflight asks: let test-writer add the first ones, run with `tests=off`, or stop. No runner: test-writer returns `BLOCKED`. No test evidence at the end: the result is `INCOMPLETE — no automated tests`, never `COMPLETE` |
 | A script points to a missing file | Marked `BROKEN` in the baseline; it is neither a new failure nor evidence |
-| Lint or format changes files | A script with `--fix`, `--write` or `--apply` is not run: `NOT RUN — would modify files`, with the read-only variant offered. Safety net: file hashes before and after every check; a check that changed files is `FAIL` and lists them |
+| Lint and format | Compared by exit code only, in the baseline and in the full run. When one failed in the baseline, a new problem cannot be told from an old one, and the report says so |
+| Lint or format changes files | A script with `--fix`, `--write` or `--apply` is not run: `NOT RUN — would modify files`, with the read-only variant offered. Safety net: file hashes before and after every check; a check that changed files is `FAIL` and lists them. Caches of tools, files that git ignores and files of agents working in parallel do not count |
 | Dependency gate | Runs only with the project's own dependency-cruiser config; otherwise "not configured" |
 | Base branch | The remote's default branch, then `main`, then `master` |
 | Not a git repository, or no commits | Preflight stops with `BLOCKED` and the reason |
@@ -208,7 +210,7 @@ Licences were read in the authors' repositories on 2026-12-21. `plugins/engineer
 
 | # | Check |
 |---|-------|
-| 1 | Every catalog entry points to an existing folder whose `plugin.json` has the same `name`; every folder in `plugins/` is listed |
+| 1 | Every catalog entry points to an existing folder whose `plugin.json` has the same `name`; every folder in `plugins/` is listed; every plugin has at least one component: an agent, a skill, a command, a hook, a server or an output style |
 | 2 | Every dependency exists in the catalog, its version satisfies the range, and there are no cycles |
 | 3 | Every dependency is really used: at least one scoped reference to it in an agent, skill or script |
 | 4 | Agent frontmatter has only supported fields; `hooks`, `permissionMode`, `mcpServers` and `initialPrompt` are errors |
@@ -247,9 +249,31 @@ P1–P5 ran on 2026-12-21 with Claude Code 2.1.333 on Windows, on four stub plug
 | Clean diff | **Pass,** 2 of 2 runs: CLEAN | $0.04, $0.05 |
 | `researcher` on a question about code | **Pass.** Every cited line exists, file hashes unchanged | $0.07 |
 
-P2–P6 are still to be repeated: they need `sdd-engineering`.
+Also seen: installing `sdd-engineering` from git brought in its three dependencies from their tags (`1.0.0-<commit>`) with no errors.
 
-Also seen: installing `sdd-engineering` from git brought in its three dependencies from their tags (`1.0.0-<commit>`) with no errors. Not verified: the optional allow rule for the plugin cache, `Read(~/.claude/plugins/cache/dev-digest-ai-marketplace/**)`.
+**P2–P5 on the real plugins and the whole workflow** (2026-12-21, same version, the four plugins installed from a git copy of the marketplace into a new NestJS
+project with npm, Jest and one test; agents on the models of their frontmatter, main sessions of the probes on `haiku`, of `run-plan` on `sonnet`; sessions
+without a terminal, `claude -p`):
+
+| Check | Result | Cost · time |
+|-------|--------|-------------|
+| P2: `--agent sdd-engineering:implementation-planner` | **Fail, then pass.** The first run went to Step 0 without loading its skills: 0 of 171 longer lines of three of them in the transcript. After the step was made "your first tool calls": nine `Skill` calls before the first `Read`, all 171 lines there; `react-testing-library`, which is not on its list, 0 | $0.21 · 17 s; $0.43 · 28 s |
+| P3: `agent_type` and the guard | **Pass.** The logging hook got `sdd-engineering:implementer` with `agent_id` for a subagent, `sdd-engineering:spec-creator` without it for `--agent`, nothing for the main session. `git stash` of the implementer blocked, of `general-purpose` run | $0.06 · 9 s |
+| P4: reading a reference file in the plugin cache | **Pass with the rule.** `Skill` loads in both runs; `Read` of a file of `engineering-standards:zod` refused without a rule, allowed with `Read(~/.claude/plugins/cache/dev-digest-ai-marketplace/**)` | $0.07 + $0.07 · 9 s each |
+| P5: `Agent(research-tools:researcher)` and the guard of spec-creator | **Pass.** `notes/x.md`, `docs/specs/README.md` and `Explore` blocked by the guard; the researcher ran and answered from one Grep | $0.25 · 31 s |
+| The workflow: spec-creator → "approved" → planner → "approved" → `/sdd-engineering:run-plan` → `/sdd-engineering:workflow-retro` | **Pass after two fixes.** Spec with 3 AC, 1 NFR, 2 C, 1 U; plan with 2 tasks; run COMPLETE (manual pending), PASS 5 · MANUAL 2, 13 tests, bite check red then green, reviewer CLEAN; one ledger row | $3.72 for all attempts; last run 130 s, $0.47 |
+| A request outside the workflow ("explain this file" twice, "run the tests") | **Pass.** No `Agent` or `Skill` call; only Glob, Read and Bash | $0.13 · 7 s each |
+
+What broke and was fixed, each repeated alone:
+
+- Without a terminal there is no `AskUserQuestion`, so the planner took itself for a subagent and refused to set the approval the user gave. The two modes now
+  depend on who talks to the agent, the user or another agent.
+- Commands with `cd <root> &&` or a shell variable were refused or failed, so implementer and test-writer ran no checks of their own. Commands are now written
+  whole, from the working directory.
+- test-writer wrote a test with a heredoc, which the guard cannot check, and after that one refusal ran nothing. Test files now change only through Write and
+  Edit, and a refused command is refused alone.
+
+P6 is not run: evals are not part of this step.
 
 ## 13. Decisions
 
@@ -260,3 +284,23 @@ Also seen: installing `sdd-engineering` from git brought in its three dependenci
 | Spec folder | `docs/specs/`, next to `docs/plans/` |
 | Licence | MIT for our files, copyright holder Brodja; third-party skills in `THIRD_PARTY_NOTICES.md` of the plugin that contains them |
 | Fixed eval scenario | The planner refuses a draft spec, and both agents ask questions. The prompt therefore contains the execution mode, the answers and an explicit approval; the main session, not a subagent, sets `Status: approved` |
+| Shared skills as symbolic links in each plugin (documented) | Not adopted: a second copy of the skill, listed twice; an installation from a local path skips the link; links need extra rights on Windows |
+| No `version`, users follow commits (documented) | Not adopted: 1.0.0 and 1.1.0 must be fixed releases with a way back |
+| Catalog entries pinned to a commit | Not adopted: entries use relative paths, which have no `sha`; the ref of the catalog and the tags do this |
+| A `bin/` folder for the scripts (documented) | Not adopted: it puts our scripts on the user's `PATH`, and some Claude apps refuse such a plugin |
+| Minimum version of Claude Code | Not stated as 2.1.110, which is often quoted: no page of the documentation says so. `COMPATIBILITY.md` names the tested version and the versions the documentation states |
+
+## 14. Sources
+
+Claude Code documentation, read on 2026-12-21: [marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference),
+[manifest](https://code.claude.com/docs/en/plugins/manifest-reference), [publishing](https://code.claude.com/docs/en/plugins/publish),
+[hosting a marketplace](https://code.claude.com/docs/en/plugins/host-marketplace), [loading](https://code.claude.com/docs/en/plugins/loading),
+[components](https://code.claude.com/docs/en/plugins/components), [dependencies](https://code.claude.com/docs/en/plugins/dependencies),
+[CLI](https://code.claude.com/docs/en/plugins/cli-reference), [hooks](https://code.claude.com/docs/en/hooks), [subagents](https://code.claude.com/docs/en/sub-agents),
+[skills](https://code.claude.com/docs/en/skills), [plugin evals](https://code.claude.com/docs/en/plugin-evals), [security](https://code.claude.com/docs/en/plugins/security).
+
+Opinions we weighed, none of them binding: [Thoughtworks Technology Radar](https://www.thoughtworks.com/radar/tools/claude-code-plugin-marketplace) (a Git-hosted
+team marketplace instead of copies), [wshobson/agents](https://github.com/wshobson/agents/blob/main/docs/architecture.md) (one purpose per plugin, details in
+reference files), [PromptArmor](https://promptarmor.substack.com/p/hijacking-claude-code-via-injected) (a hook that approves its own commands; hence a guard that
+only blocks). Reports [#25834](https://github.com/anthropics/claude-code/issues/25834) and [#60477](https://github.com/anthropics/claude-code/issues/60477) on
+preloading were checked by P1 and P2.

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const CHECKS = {
-  1: 'catalog entries and plugin folders match',
+  1: 'catalog entries and plugin folders match, no plugin is empty',
   2: 'dependencies exist, fit their range and have no cycles',
   3: 'every dependency is really used',
   4: 'agent frontmatter has only supported fields',
@@ -296,6 +296,14 @@ export function validate(root) {
     p.deps = (Array.isArray(p.manifest.dependencies) ? p.manifest.dependencies : []).map((d) => (typeof d === 'string' ? { name: d } : d));
   }
   const depNames = (p) => new Set(p.deps.map((d) => d.name));
+  // Only manifest and documents: such a plugin installs without an error and does nothing.
+  for (const p of plugins.values()) {
+    const has = [/^agents\/.+\.md$/, /^commands\/.+\.md$/, /^skills\/[^/]+\/SKILL\.md$/, /^hooks\/hooks\.json$/, /^\.(mcp|lsp)\.json$/, /^output-styles\/.+\.md$/];
+    const inline = ['commands', 'agents', 'skills', 'hooks', 'mcpServers', 'lspServers', 'outputStyles'].some((k) => p.manifest[k] !== undefined);
+    if (!inline && !p.files.some((f) => has.some((re) => re.test(f.slice(p.dir.length + 1))))) {
+      report(1, p.manifestFile, lineOf(p.manifestFile, '"name"'), `plugin "${p.name}" has no component`, 'add an agent, a skill or a hook, or remove the plugin from the catalog');
+    }
+  }
 
   // ---- 2. dependencies
   for (const p of plugins.values()) {

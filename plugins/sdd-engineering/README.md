@@ -1,12 +1,43 @@
 # sdd-engineering
 
-Takes a feature from a spec to reviewed code: spec → plan → implementation → tests → review → retrospective. The user approves the spec and the plan.
+Takes a feature from a spec to reviewed code: spec → plan → implementation → tests → review → retrospective. You approve the spec and the plan; the
+agents do the rest and stop for you at the checkpoints.
 
-> **Status: in development, not released.** Components are not added yet: installing the plugin today gives you nothing.
+> **Status: in development, not released.** The agents, skills, scripts and the guard hook are here and can be tried from a clone of the
+> repository; there is no version tag yet. Evals are planned.
 
-## What it will contain
+## How it works
 
-Planned for 1.0.0: five agents (`spec-creator`, `implementation-planner`, `implementer`, `test-writer`, `plan-verifier`), three skills (`run-plan`, `workflow-retro`, `engineering-insights`), a guard hook and evals.
+```mermaid
+flowchart TD
+  you(["You, in the main session"])
+  spec["1. spec-creator<br/>docs/specs/YYYY-MM-DD-slug.md"]
+  plan["2. implementation-planner<br/>docs/plans/NNN-slug.md"]
+  subgraph run ["3. /sdd-engineering:run-plan — state in .run-plan/NNN/"]
+    pre["preflight + baseline"] --> impl["implementer"]
+    impl --> tests["test-writer, one per package"]
+    tests --> full["all checks of the plan"]
+    full --> arch["architecture-reviewer"]
+    full --> verify["plan-verifier"]
+    arch --> check{"checkpoint"}
+    verify --> check
+    check -->|"fix round, at most 2"| impl
+    check --> summary["summary.md"]
+  end
+  retro["4. /sdd-engineering:workflow-retro<br/>row in docs/retros/ledger.md"]
+  you --> spec -->|"you approve the spec"| plan -->|"you approve the plan"| pre
+  summary --> retro
+```
+
+| Step | Who | Writes | You decide |
+|------|-----|--------|------------|
+| 1. Spec | `spec-creator` (opus). Asks about gaps and edge cases, proposes, never decides for you | `docs/specs/YYYY-MM-DD-<slug>.md`, `Status: draft` | The answers, then "approved" |
+| 2. Plan | `implementation-planner` (opus). Refuses a draft spec or one with an open `[NEEDS CLARIFICATION]` | `docs/plans/NNN-<slug>.md`, `Status: draft` | Single- or multi-agent, other questions, then "approved" |
+| 3. Run | `/sdd-engineering:run-plan` in your session, with `implementer`, `test-writer`, `plan-verifier` (sonnet) and `architecture-review:architecture-reviewer` | Code and tests in your working tree; `.run-plan/<NNN>/` | A dirty tree, first tests, whether to go on after a failed gate, which findings to fix |
+| 4. Retro | `/sdd-engineering:workflow-retro` in the same session | One row in `docs/retros/ledger.md` | Which actions to take |
+
+Nothing is committed, pushed or merged: you review `git diff` and commit. `spec-creator` and `implementation-planner` set `approved` only when you say so in the
+conversation, or you edit the line yourself. `run-plan` and `workflow-retro` start only when you type them.
 
 ## Install
 
@@ -17,12 +48,115 @@ claude plugin marketplace add Brodja/dev-digest-ai-marketplace
 claude plugin install sdd-engineering@dev-digest-ai-marketplace --scope project
 ```
 
-## Dependencies
+This also installs `engineering-standards`, `research-tools` and `architecture-review`. Before the release, from a clone: `claude --plugin-dir ./plugins`. Then the
+skills' reference files are not copied for the agents (`refs skipped` in preflight), and the agents work from the text of the skills.
 
-`engineering-standards`, `research-tools` and `architecture-review`, all ^1.0.0, added together with the agents.
+## Examples
+
+```bash
+claude --agent sdd-engineering:spec-creator
+```
+
+```text
+GET /books/:id should return one book; an unknown id gives 404 with "Book <id> not found".
+```
+
+You answer its questions and say "approved". Then:
+
+```bash
+claude --agent sdd-engineering:implementation-planner
+```
+
+```text
+Plan docs/specs/2026-12-21-get-book-by-id.md.
+```
+
+You choose the mode, read the plan, say "approved". Then, in a normal session:
+
+```text
+/sdd-engineering:run-plan docs/plans/001-get-book-by-id.md
+/sdd-engineering:workflow-retro deep run-plan=001
+```
+
+`run-plan` takes `tests=off`, `rounds=0-2`, `review=opus`, `mode=single` and `extra=<paths>`; sentences after the arguments are your answers in advance, for a
+session without a terminal (`claude -p`). Both planning agents also work as subagents: then they return their questions to the session that started them.
+
+## Files in your project
+
+| Path | Content | Written by |
+|------|---------|------------|
+| `docs/specs/YYYY-MM-DD-<slug>.md` | The spec. A `docs/specs/TEMPLATE.md` of your own is read first; `TEMPLATE.md` and `README.md` there stay yours | `spec-creator` |
+| `docs/plans/NNN-<slug>.md` | The plan, next free number | `implementation-planner` |
+| `.run-plan/<NNN>/` | State, baseline, slices of the plan for each agent, logs of the checks, `summary.md`. Ignores itself in git | `run-plan` and its scripts |
+| `docs/retros/ledger.md` | One row per retrospective, created on first use | `workflow-retro` |
+| An existing `INSIGHTS.md` | New lines at the end. A folder without one gets none: the candidates are listed in the summary | `test-writer`, `run-plan` |
+
+## Agents and what they may do
+
+| Agent | Model | Tools | The guard lets it write |
+|-------|-------|-------|-------------------------|
+| `spec-creator` | opus | Read, Glob, Grep, Write, Edit, Skill, `research-tools:researcher`, AskUserQuestion | `docs/specs/**/*.md` except `TEMPLATE.md` and `README.md`. No shell |
+| `implementation-planner` | opus | The same | `docs/plans/**/*.md`. No shell |
+| `implementer` | sonnet | Read, Glob, Grep, Edit, Write, Bash, Skill | Project files, except lockfiles, `.env*`, migrations already in git, `.claude/`, `docs/specs/`, `docs/plans/` and generated output |
+| `test-writer` | sonnet | The same | Only test files: `*.test.*`, `*.spec.*`, files in `test/`, `tests/`, `__tests__/`; the same exceptions |
+| `plan-verifier` | sonnet | Read, Glob, Grep | Nothing |
+
+The four agents with `Skill` may load the skills of `engineering-standards` and `sdd-engineering:engineering-insights`, nothing else. The two planning agents may
+start `research-tools:researcher` and no other agent.
+
+## The guard hook
+
+`hooks/hooks.json` starts `hooks/agent-guard.mjs` before every Write, Edit, Bash, Agent and Skill call, in every session, while the plugin is enabled.
+
+- For the main session and for any agent that is not one of the five above it does nothing: exit 0, no output. That costs one short `node` start per call.
+- For our agents it applies the table above. For `implementer` and `test-writer` it also blocks git commands that change history, the branch or the working tree
+  (`commit`, `push`, `checkout`, `reset`, `stash`, …) and `docker compose down -v`; read-only git is fine.
+- It only blocks. It never approves a call, never changes settings and never uses the network. It is a guardrail against mistakes, not a sandbox: a shell
+  command can still write any file.
+- If `node` cannot be started, Claude Code treats the hook as a failed hook that does not block, and the guard is off. Install with `--scope project`, so that it
+  runs only in the projects that use it.
+
+## Commands, tests and checks
+
+The scripts take everything from your project; nothing is installed and nothing goes to the network.
+
+| Situation | What happens |
+|-----------|--------------|
+| Which commands | The ones §9 of the plan names (the planner takes them from your instructions and `package.json`), else the scripts of the nearest `package.json`, then of the root. Package manager by lockfile |
+| Commands that may run | Scripts of `package.json`, known test runners, `tsc --noEmit`, read-only git, without shell operators. Scripts that start a server, publish or change data, and those with `--fix` or `--write`, are `NOT RUN` with the reason |
+| No such check | `NOT FOUND`: neither a failure nor evidence |
+| A runner, but no tests | Preflight asks: test-writer adds the first ones, the run goes on without tests, or it stops |
+| No runner | test-writer returns `BLOCKED`; nothing is installed |
+| No test evidence at the end | The result is `INCOMPLETE — no automated tests`, never `COMPLETE` |
+| A check that needs the running application | A `manual (stack)` line in §9: listed before the run and in the summary, never run by an agent |
+| Failures that were there before | Recorded in the baseline as OLD; only NEW failures count. Vitest and Jest are compared failure by failure, other runners by exit code |
+| No dependency-cruiser config | The dependency gate says `not configured` |
+| No `CLAUDE.md`, `AGENTS.md` or architecture documents | The agents say so and use the general skills; layer findings of the reviewer are then at most WARNING |
+
+Contract of the scripts: [skills/run-plan/README.md](skills/run-plan/README.md). Metrics of the retro: [skills/workflow-retro/README.md](skills/workflow-retro/README.md).
 
 ## Permissions
 
-Some agents will write files and run commands in your project. A hook will keep each of them inside its own paths. It only blocks calls and never approves them.
+The agents read files of the installed plugins (the reference files of a skill) and run the scripts of this plugin. Claude Code asks you each time unless you
+allow it. Optional rules for `.claude/settings.json` of the project:
 
-More: [changelog](CHANGELOG.md), [compatibility](COMPATIBILITY.md).
+```json
+{
+  "permissions": {
+    "allow": [
+      "Read(~/.claude/plugins/cache/dev-digest-ai-marketplace/**)",
+      "Bash(node *sdd-engineering*scripts*)"
+    ]
+  }
+}
+```
+
+The first rule lets the agents read the skills' files without asking. The second lets them run the scripts of this plugin, which only read, run the checks of your
+project and write to `.run-plan/`. test-writer also runs one test file with the test script of your project (`npm test -- <file>`, `npx jest <file>`): add those
+commands, and the type check, if they should run without a question too. Both rules and these commands were checked in a live run.
+
+## Requirements
+
+Node.js 20 or later and git; `bash` for `append-insight.sh` (Git Bash on Windows). Details and what was checked: [COMPATIBILITY.md](COMPATIBILITY.md).
+
+More: [changelog](CHANGELOG.md).

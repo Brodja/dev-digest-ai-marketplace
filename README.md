@@ -7,7 +7,7 @@ A marketplace of Claude Code plugins for spec-driven development. **Status: in d
 | [`engineering-standards`](plugins/engineering-standards/README.md) | Ten shared engineering skills | — | Contents ready, not released |
 | [`research-tools`](plugins/research-tools/README.md) | A read-only research agent | — | Contents ready, not released |
 | [`architecture-review`](plugins/architecture-review/README.md) | A read-only architecture reviewer | `engineering-standards` | Agent ready, evals planned, not released |
-| [`sdd-engineering`](plugins/sdd-engineering/README.md) | The workflow: spec → plan → code → tests → review → retrospective | the other three (planned) | Empty: components are not added yet |
+| [`sdd-engineering`](plugins/sdd-engineering/README.md) | The workflow: spec → plan → code → tests → review → retrospective | `engineering-standards`, `research-tools`, `architecture-review` | Agents, skills, scripts and guard hook ready, evals planned, not released |
 
 "Contents ready" means that you can try the plugin from a clone, as shown [below](#work-on-the-plugins). The components are extracted from the [DevDigest](https://github.com/Brodja/dev-digest) project and made independent of it.
 
