@@ -1,22 +1,26 @@
 #!/usr/bin/env node
 // /workflow-retro: read session journals and/or .run-plan state and print the retro numbers.
-// Read-only: it opens files and writes nothing. Output: numbers, agent / tool / model names,
-// repo-relative paths and 3-token command labels — never prompt, brief or report text.
+// Output: numbers, agent / tool / model names, repo-relative paths and 3-token command labels — never prompt, brief or
+// report text. It reads only, with one exception: a project without docs/retros/ledger.md gets that file with its header.
+// The row itself is appended by the skill.
 //
-//   node retro.mjs --session <id|id-prefix|latest|prev> [--run-plan <NNN>] [--since <ISO>] [--until <ISO>]
-//   node retro.mjs --run-plan <NNN|run folder>        (state only, no journals)
+//   node "${CLAUDE_SKILL_DIR}/scripts/retro.mjs" --session <id|id-prefix|latest|prev> [--run-plan <NNN>] [--since <ISO>] [--until <ISO>]
+//   node "${CLAUDE_SKILL_DIR}/scripts/retro.mjs" --run-plan <NNN|run folder>        (state only, no journals)
 //   options: --project-dir <dir>  --repo <dir>  --prices <file>  --json
 //
-// --project-dir defaults to <CLAUDE_CONFIG_DIR or ~/.claude>/projects/<repo path with every
-// non-alphanumeric character replaced by '-'>. With --run-plan and --session, --since defaults to one
-// minute before the run's state.json createdAt.
+// The project is the git repository around the working directory, or --repo. --project-dir defaults to
+// <CLAUDE_CONFIG_DIR or ~/.claude>/projects/<path with every non-alphanumeric character replaced by '-'>, for the root
+// of the project and then for the working directory: a session may have started in a subfolder. With --run-plan and
+// --session, --since defaults to one minute before the run's state.json createdAt.
+// Exit 0 = printed · 2 = usage error, no git repository, or nothing found under the given names.
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseJsonl, buildSession, analyzeRunPlan, suggest, formatReport, ledgerRow } from './lib.mjs';
-import { parseVitestJson, parseTsc } from '../../run-plan/scripts/results.mjs';
+import { parseJsonl, buildSession, analyzeRunPlan, groupLogs, packageOfSlug, suggest, formatReport, ledgerRow, LEDGER_HEADER } from './lib.mjs';
+import { failuresOf, parseLog } from '../../run-plan/scripts/results.mjs';
+import { repoRoot } from '../../../scripts/lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const die = (msg) => {
@@ -42,7 +46,15 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv.slice(2));
 if (!args.session && !args['run-plan']) die('usage: retro.mjs --session <id|latest|prev> [--run-plan <NNN>] | --run-plan <NNN> [--json]');
 
-const repo = path.resolve(args.repo ?? path.join(HERE, '..', '..', '..', '..'));
+function projectRoot() {
+  if (args.repo) return path.resolve(args.repo);
+  try {
+    return path.resolve(repoRoot());
+  } catch (err) {
+    return die(err.message);
+  }
+}
+const repo = projectRoot();
 const prices = JSON.parse(fs.readFileSync(args.prices ?? path.join(HERE, 'prices.json'), 'utf8'));
 const readText = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null);
 const readJson = (f) => {
@@ -68,18 +80,14 @@ if (args['run-plan']) {
   const state = readJson(path.join(dir, 'state.json'));
   const baseline = readJson(path.join(dir, 'baseline.json'));
   const logDir = path.join(dir, 'logs');
-  const logs = [];
-  for (const name of fs.existsSync(logDir) ? fs.readdirSync(logDir).sort() : []) {
-    const pkg = name.match(/-(client|server|reviewer-core|e2e|mcp-server|agent-runner)-/)?.[1];
-    if (!pkg) continue;
-    const file = path.join(logDir, name);
-    if (name.endsWith('-vitest.json')) {
-      const report = readJson(file);
-      logs.push({ name, failures: report ? parseVitestJson(report, path.join(repo, pkg)).failures.map((f) => f.key) : [] });
-    } else if (name.endsWith('-typecheck.log')) {
-      logs.push({ name, failures: parseTsc(readText(file) ?? '').map((f) => f.key) });
-    }
-  }
+  const dirs = [...new Set([...Object.keys(baseline?.packages ?? {}), ...(Array.isArray(state?.packages) ? state.packages : [])])];
+  const logs = groupLogs(fs.existsSync(logDir) ? fs.readdirSync(logDir) : []).map(({ slug, kind, log, json }) => {
+    const text = log ? readText(path.join(logDir, log)) : null;
+    const run = parseLog(text) ?? { exit: 0, output: text ?? '' };
+    const pkgDir = path.join(repo, packageOfSlug(slug, dirs) ?? '.');
+    const report = json ? readJson(path.join(logDir, json)) : null;
+    return { name: log ?? json, failures: failuresOf({ kind, exit: run.exit, output: run.output, report, pkgDir }).map((f) => f.key) };
+  });
   const snapDir = path.join(dir, 'snapshots');
   const snapshots = fs.existsSync(snapDir) ? fs.readdirSync(snapDir).filter((f) => f.endsWith('.json')) : [];
   const spec = state?.spec ? readText(path.join(repo, state.spec)) : null;
@@ -92,19 +100,29 @@ let s = null;
 let sessionId = null;
 let windowLabel = '';
 if (args.session) {
-  const slug = repo.replace(/[^a-zA-Z0-9]/g, '-');
-  const projectDir = path.resolve(args['project-dir'] ?? path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'projects', slug));
-  if (!fs.existsSync(projectDir)) die(`no session folder ${projectDir}`);
-  const sessions = fs
-    .readdirSync(projectDir)
-    .filter((f) => f.endsWith('.jsonl'))
-    .map((f) => ({ id: f.slice(0, -6), mtime: fs.statSync(path.join(projectDir, f)).mtimeMs }))
-    .sort((a, b) => b.mtime - a.mtime);
+  const projects = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'projects');
+  const folderOf = (p) => path.join(projects, p.replace(/[^a-zA-Z0-9]/g, '-'));
+  const wanted = args['project-dir'] ? [path.resolve(args['project-dir'])] : [...new Set([repo, ...(args.repo ? [] : [process.cwd()])].map(folderOf))];
+  const folders = wanted.filter((d) => fs.existsSync(d));
+  if (!folders.length) die(`no session folder ${wanted.join(' or ')}`);
   const want = args.session.includes('${') || args.session === '' ? 'latest' : args.session; // an unsubstituted ${CLAUDE_SESSION_ID}
-  const pick =
-    want === 'latest' ? sessions[0] : want === 'prev' ? sessions[1] : sessions.filter((x) => x.id.startsWith(want)).length === 1 ? sessions.find((x) => x.id.startsWith(want)) : null;
-  if (!pick) die(`session "${want}" not found or ambiguous in ${projectDir} (${sessions.length} sessions)`);
-  sessionId = pick.id;
+  let projectDir = null;
+  let seen = 0;
+  for (const dir of folders) {
+    const sessions = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.jsonl'))
+      .map((f) => ({ id: f.slice(0, -6), mtime: fs.statSync(path.join(dir, f)).mtimeMs }))
+      .sort((a, b) => b.mtime - a.mtime);
+    seen += sessions.length;
+    const matches = sessions.filter((x) => x.id.startsWith(want));
+    const pick = want === 'latest' ? sessions[0] : want === 'prev' ? sessions[1] : matches.length === 1 ? matches[0] : null;
+    if (!pick) continue;
+    projectDir = dir;
+    sessionId = pick.id;
+    break;
+  }
+  if (!projectDir) die(`session "${want}" not found or ambiguous in ${folders.join(' or ')} (${seen} sessions)`);
 
   const subs = [];
   const walk = (d) => {
@@ -129,13 +147,30 @@ if (args.session) {
   s = buildSession(main, subs, { roots: [repo], since, until, prices });
 }
 
+/** The first retrospective of a project creates the ledger; an existing one is never touched. Returns a note or ''. */
+function ensureLedger() {
+  const file = path.join(repo, 'docs', 'retros', 'ledger.md');
+  if (fs.existsSync(file)) return '';
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, LEDGER_HEADER, { flag: 'wx' });
+    return 'ledger: created docs/retros/ledger.md with its header; the row is still to be appended';
+  } catch (err) {
+    return `ledger: could not create docs/retros/ledger.md (${err.code ?? err.message})`;
+  }
+}
+
 const suggestions = suggest(s, rp, prices);
 const date = new Date().toISOString().slice(0, 10);
 if (args.json) {
+  const note = ensureLedger();
+  if (note) console.error(note); // stdout stays valid JSON
   console.log(JSON.stringify({ sessionId, session: s, runPlan: rp, suggestions, ledgerRow: ledgerRow({ s, rp, sessionId, date }) }, null, 2));
 } else {
   console.log(formatReport({ s, rp, sessionId, suggestions, window: windowLabel }));
   console.log('');
   console.log('**Ledger row** (fill {feature} and {actions}):');
   console.log(ledgerRow({ s, rp, sessionId, date }));
+  const note = ensureLedger();
+  if (note) console.log(`\n${note}`);
 }

@@ -1,11 +1,15 @@
 // Pure analysis for /workflow-retro: session journals and .run-plan state → metrics, signals,
-// suggestion candidates and a ledger row. Node builtins only (Node 20+), no files, no processes.
+// suggestion candidates and a ledger row. Pure functions: no files, no processes. Node 20+, built-in modules only.
 //
 // Privacy contract: nothing returned or printed here carries prompt, brief, report or tool-output
 // text. Briefs and reports are reduced to line hashes, line counts and keyword counts on the way in;
 // what goes out is numbers, agent / tool / model names, repo-relative paths and 3-token command labels.
+//
+// The journal format of Claude Code is not documented, so reading it is best effort: a record of an unknown shape is
+// skipped. The files of .run-plan/ are read with the functions that wrote them (run-plan/scripts/results.mjs).
 
 import crypto from 'node:crypto';
+import { parseLogName, pkgSlug } from '../../run-plan/scripts/results.mjs';
 
 export const IDLE_GAP_MS = 5 * 60_000; // a longer gap between records is waiting, not work
 export const REPORT_CAP = 30; // lines an agent's final report may have (agents' contract)
@@ -15,7 +19,7 @@ const AGENT_TOOLS = new Set(['Agent', 'Task']);
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
 const HANDBACK = 'SubagentHandback'; // a background agent hands its final report back through this tool
 const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
-const CHECK_RE = /\b(vitest|tsc|typecheck|test|tests|checks\.mjs|depcruise[\w.-]*|lint|e2e:hermetic)\b/;
+const CHECK_RE = /\b(vitest|jest|mocha|playwright|tsc|type-?check|test|tests|checks\.mjs|depcruise[\w.-]*|eslint|lint)\b/;
 const FAIL_RE = /\b[1-9]\d* (failed|errors?)\b|\bNEW [1-9]|\bFAIL\b/;
 const FIX_RE = /\bfix (round|mode)\b/i;
 const FLAG_WORDS = ['BLOCKED', 'PARTIAL', 'MISSING', 'CRITICAL', 'WARNING'];
@@ -42,7 +46,7 @@ const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 1
 const tsOf = (r) => (typeof r.timestamp === 'string' ? Date.parse(r.timestamp) : Number.NaN);
 const approxTokens = (chars) => Math.round(chars / 4);
 
-/** One record per non-empty line; unparsable lines are counted, not thrown. */
+/** One record per non-empty line; a line that is not a JSON object is counted, not thrown. */
 export function parseJsonl(text) {
   const records = [];
   let bad = 0;
@@ -50,7 +54,9 @@ export function parseJsonl(text) {
     const l = line.trim();
     if (!l) continue;
     try {
-      records.push(JSON.parse(l));
+      const r = JSON.parse(l);
+      if (r && typeof r === 'object') records.push(r);
+      else bad++;
     } catch {
       bad++;
     }
@@ -58,7 +64,7 @@ export function parseJsonl(text) {
   return { records, bad };
 }
 
-/** Git Bash `/d/x` → `D:/x`; backslashes → `/`. */
+/** The Git Bash form of a Windows path (the drive as the first folder) → the drive form; backslashes → `/`. */
 export function normPath(p) {
   let s = String(p).replace(/\\/g, '/');
   const m = s.match(/^\/([a-zA-Z])\/(.*)$/);
@@ -83,18 +89,30 @@ export function relPath(p, roots) {
 }
 
 const SKIP_SEGMENT = /^(cd|export|set|fnm|source|Invoke-Expression|\$env:)/i;
+const ASSIGNMENTS = /^(?:\w+=(?:"[^"]*"|'[^']*'|[^\s"'])*\s*)+/; // `CI=1 pnpm test`, `S="…/scripts"`
+const LOOKS_LIKE_PATH = /^([a-zA-Z]:[\\/]|\/[a-zA-Z0-9._~-]|~|\.\.|\\\\)/;
+// A script of this plugin lies in the plugin cache after installation: its file name says enough.
+const PLUGIN_SCRIPT = /(?:\/sdd-engineering\/(?:.*\/)?|^\$\{?CLAUDE_(?:PLUGIN_ROOT|SKILL_DIR)\}?\/(?:.*\/)?)scripts\/([\w.-]+\.(?:mjs|sh))$/;
 
 /** Short label of a shell command: the first 3 tokens of its first real segment, paths made repo-relative. */
 export function commandLabel(cmd, roots) {
-  const segs = String(cmd).split(/&&|\|\||;|\||\n/).map((s) => s.trim()).filter(Boolean);
+  const segs = String(cmd).split(/&&|\|\||;|\||\n/).map((s) => s.trim().replace(ASSIGNMENTS, '')).filter(Boolean);
   const seg = segs.find((s) => !SKIP_SEGMENT.test(s)) ?? segs[0] ?? '';
   const toks = (seg.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).slice(0, 3);
+  const pathLabel = (p) => {
+    const rel = relPath(p, roots);
+    return rel === OUTSIDE ? (PLUGIN_SCRIPT.exec(normPath(p))?.[1] ?? rel) : rel;
+  };
   return toks
     .map((t) => {
       const quoted = /^["']/.test(t);
       const u = t.replace(/^["']|["']$/g, '');
-      if (/^([a-zA-Z]:[\\/]|\/[a-zA-Z0-9._~-]|~|\.\.)/.test(u)) return relPath(u, roots);
+      if (LOOKS_LIKE_PATH.test(u)) return pathLabel(u);
+      const own = PLUGIN_SCRIPT.exec(normPath(u))?.[1]; // the variable was not filled in
+      if (own) return own;
       if (quoted) return '"…"';
+      const flag = /^(-{1,2}[\w.-]+=)["']?(.*)$/.exec(u);
+      if (flag && LOOKS_LIKE_PATH.test(flag[2])) return `${flag[1]}${pathLabel(flag[2])}`;
       return u.length > 40 ? `${u.slice(0, 39)}…` : u;
     })
     .join(' ');
@@ -104,22 +122,24 @@ export function commandLabel(cmd, roots) {
 
 export const emptyUsage = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, thinking: 0, requests: 0 });
 
+const num = (v) => (Number.isFinite(v) ? v : 0);
+
 export function usageOf(u = {}) {
-  const cw = u.cache_creation_input_tokens ?? 0;
+  const cw = num(u.cache_creation_input_tokens);
   let w1h = 0;
   let w5m = cw;
   if (u.cache_creation) {
-    w1h = u.cache_creation.ephemeral_1h_input_tokens ?? 0;
-    w5m = u.cache_creation.ephemeral_5m_input_tokens ?? 0;
+    w1h = num(u.cache_creation.ephemeral_1h_input_tokens);
+    w5m = num(u.cache_creation.ephemeral_5m_input_tokens);
     if (w5m + w1h < cw) w5m = cw - w1h;
   }
   return {
-    input: u.input_tokens ?? 0,
-    output: u.output_tokens ?? 0,
-    cacheRead: u.cache_read_input_tokens ?? 0,
+    input: num(u.input_tokens),
+    output: num(u.output_tokens),
+    cacheRead: num(u.cache_read_input_tokens),
     cacheWrite5m: w5m,
     cacheWrite1h: w1h,
-    thinking: u.output_tokens_details?.thinking_tokens ?? 0,
+    thinking: num(u.output_tokens_details?.thinking_tokens),
     requests: 1,
   };
 }
@@ -164,6 +184,9 @@ function stableJson(v) {
   if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stableJson(v[k])}`).join(',')}}`;
   return JSON.stringify(v);
 }
+
+/** The content blocks of a message; anything that is not an object is dropped. */
+const blocksOf = (content) => (Array.isArray(content) ? content.filter((b) => b && typeof b === 'object') : []);
 
 const resultText = (content) =>
   typeof content === 'string' ? content : Array.isArray(content) ? content.map((b) => (typeof b?.text === 'string' ? b.text : '')).join('\n') : '';
@@ -296,11 +319,11 @@ export function analyzeTranscript(records, { roots = [], since = -Infinity, unti
       const model = r.message.model ?? 'unknown';
       if (!msgSeen.has(msgId)) msgSeen.add(msgId), msgOrder.push(msgId);
       if (model !== '<synthetic>' && r.message.usage) t.byMsg.set(msgId, { model, usage: usageOf(r.message.usage) }); // repeated per block: last wins
-      for (const b of r.message.content ?? []) {
+      for (const b of blocksOf(r.message.content)) {
         if (b.type === 'text' && b.text) textByMsg.set(msgId, `${textByMsg.get(msgId) ?? ''}${b.text}\n`);
         if (b.type === 'tool_use' && b.name === HANDBACK && typeof b.input?.message === 'string') textByMsg.set(msgId, b.input.message); // a background agent's report
         if (b.type !== 'tool_use' || toolById.has(b.id)) continue;
-        const input = b.input ?? {};
+        const input = b.input && typeof b.input === 'object' ? b.input : {};
         const info = { name: b.name, check: false, seq: ++seq };
         toolById.set(b.id, info);
         tool(b.name).calls++;
@@ -333,7 +356,7 @@ export function analyzeTranscript(records, { roots = [], since = -Infinity, unti
             toolUseId: b.id,
             msgId,
             time,
-            type: input.subagent_type ?? 'general-purpose',
+            type: String(input.subagent_type ?? 'general-purpose'),
             model: input.model ?? null,
             background: !!input.run_in_background,
             fixRound: FIX_RE.test(prompt),
@@ -344,7 +367,7 @@ export function analyzeTranscript(records, { roots = [], since = -Infinity, unti
     }
 
     if (r.type === 'user' && r.message) {
-      const c = r.message.content;
+      const c = Array.isArray(r.message.content) ? blocksOf(r.message.content) : r.message.content;
       if (Array.isArray(c)) {
         for (const b of c) {
           if (b.type !== 'tool_result') continue;
@@ -440,6 +463,16 @@ function unionMs(intervals) {
 }
 
 /**
+ * The name of an agent: what the Agent call said, because the meta file of a resumed agent may say general-purpose.
+ * When the call used the bare name of a plugin agent and meta has the full one (`<plugin>:<name>`), the full one wins:
+ * otherwise one agent would be counted as two types.
+ */
+export function agentTypeOf(called, meta) {
+  if (!called) return meta ?? 'unknown';
+  return typeof meta === 'string' && meta.endsWith(`:${called}`) ? meta : called;
+}
+
+/**
  * main: records of the session file. subs: [{ agentId, records, meta }] — every agent-*.jsonl under the
  * session folder, at any depth. Returns the agent tree with per-agent and total metrics.
  */
@@ -484,7 +517,7 @@ export function buildSession(main, subs, { roots = [], since, until, prices = {}
     n.parent = li?.parent ?? n.parentHint ?? 'main';
     n.launch = li?.launch ?? null;
     n.unlinked = !li;
-    n.type = n.launch?.type ?? n.meta.agentType ?? 'unknown'; // a resumed agent's meta may say general-purpose
+    n.type = agentTypeOf(n.launch?.type, n.meta.agentType);
     n.start = n.a?.firstTs ?? n.launch?.time ?? null;
     n.end = n.a?.lastTs ?? (n.start != null && n.phantom?.durationMs != null ? n.start + n.phantom.durationMs : null);
   }
@@ -650,7 +683,22 @@ export function buildSession(main, subs, { roots = [], since, until, prices = {}
 
 // ── .run-plan/<NNN>/ ──────────────────────────────────────────────────────────────────────────
 
-const LOG_RE = /^(.+?)-(client|server|reviewer-core|e2e|mcp-server|agent-runner)-(typecheck\.log|vitest\.json|vitest\.log)$/;
+/** Log file names → one entry per check: { tag, slug, kind, log, json }. The .json is the report of the .log next to it. */
+export function groupLogs(names) {
+  const out = new Map();
+  for (const name of [...names].sort()) {
+    const m = parseLogName(name);
+    if (!m) continue;
+    const key = [m.tag, m.slug, m.kind].join('\0');
+    const entry = out.get(key) ?? { tag: m.tag, slug: m.slug, kind: m.kind, log: null, json: null };
+    entry[m.ext] = name;
+    out.set(key, entry);
+  }
+  return [...out.values()];
+}
+
+/** The package folder behind the short name in a log file name, by the packages the run knows. */
+export const packageOfSlug = (slug, dirs) => dirs.find((d) => pkgSlug(d) === slug) ?? null;
 
 /** Requirement IDs of a spec: AC-n, NFR-n, C-n, U-n (unique). */
 export function specIds(text) {
@@ -661,8 +709,8 @@ export function specIds(text) {
 
 /**
  * Requirement IDs the plan's §13 Traceability table cites (first column of its rows), counted like
- * specIds. A plan may cover only part of its spec (007 = P2a of a spec shared with 008), so per-AC cost
- * divides by these, not by every AC of the spec. null when the plan has no §13 or it cites no ID.
+ * specIds. A plan may cover only one phase of its spec, so the cost per AC divides by these, not by every
+ * AC of the spec. null when the plan has no §13 or it cites no ID.
  */
 export function planTraceIds(planText) {
   const text = String(planText ?? '');
@@ -707,7 +755,8 @@ export function summaryTableCounts(text) {
 /**
  * The numbers of summary.md's Result line. A count the line does not give as a number (`PASS all (…)`, no
  * count at all) comes from the requirement table's Status column, else it is null — never NaN. `manual` =
- * rows MANUAL (a manual check with the stack, the only gap: Result `COMPLETE (manual pending)`).
+ * rows MANUAL (a manual check with the stack, the only gap: Result `COMPLETE (manual pending)`). `noTests`:
+ * the run ended without test evidence (Result `INCOMPLETE — no automated tests`).
  */
 export function parseSummaryResult(text) {
   const line = String(text ?? '').match(/\*\*Result:\*\*\s*([^\n]*)/)?.[1];
@@ -722,6 +771,7 @@ export function parseSummaryResult(text) {
   return {
     status: status?.[1] ?? null,
     manualPending: !!status?.[2],
+    noTests: /\bno automated tests\b/i.test(line),
     pass: n(/PASS\s+(\d+)/, 'pass'),
     partial: n(/PARTIAL\s+(\d+)/, 'partial'),
     missing: n(/MISSING\s+(\d+)/, 'missing'),
@@ -733,34 +783,34 @@ export function parseSummaryResult(text) {
 }
 
 /**
- * state: state.json · summary: summary.md text · logs: [{ name, failures }] where failures are the
- * failure keys of that log (vitest JSON or tsc output, parsed by the caller) · baseline: baseline.json ·
- * snapshots: file names · spec: the spec's text · plan: the plan's text (its §13 sets the per-AC divisor).
+ * state: state.json · summary: summary.md text · logs: [{ name, failures }], one per check, where failures are the
+ * failure keys of that check (read from its log by the caller) · baseline: baseline.json · snapshots: file names ·
+ * spec: the spec's text · plan: the plan's text (its §13 sets the divisor of the cost per AC).
  */
 export function analyzeRunPlan({ state, summary, logs = [], baseline, snapshots = [], spec, plan }) {
   const runs = new Map();
+  const dirs = Object.keys(baseline?.packages ?? {});
   for (const l of logs) {
-    const m = l.name.match(LOG_RE);
-    if (!m || m[3] === 'vitest.log') continue;
-    const [, tagName, pkg, file] = m;
-    const kind = file === 'typecheck.log' ? 'typecheck' : 'vitest';
-    const base = baseline?.packages?.[pkg]?.[kind]?.keys;
-    const run = runs.get(tagName) ?? { tag: tagName, checks: 0, failed: 0, NEW: 0 };
+    const m = parseLogName(l.name);
+    if (!m) continue;
+    const base = baseline?.packages?.[packageOfSlug(m.slug, dirs)]?.[m.kind]?.keys;
+    const run = runs.get(m.tag) ?? { tag: m.tag, checks: 0, failed: 0, NEW: 0 };
     run.checks++;
     run.failed += l.failures.length;
     if (base) run.NEW += l.failures.filter((k) => !base.includes(k)).length;
-    runs.set(tagName, run);
+    runs.set(m.tag, run);
   }
   const ordered = [...runs.values()].sort((a, b) => a.tag.localeCompare(b.tag));
   const ids = specIds(spec);
   const planIds = planTraceIds(plan);
   const cost = planIds ?? ids; // the IDs this run was meant to deliver
+  const run = state?.run; // { A: [tasks], B: [tasks] } or { single: [tasks] }
   return {
     nnn: state?.nnn ?? null,
     plan: state?.plan ?? null,
     spec: state?.spec ?? null,
     createdAt: state?.createdAt ?? null,
-    groups: state?.run?.length ?? null,
+    groups: run && typeof run === 'object' ? (Array.isArray(run) ? run : Object.keys(run)).length : null,
     parallel: state?.parallel ?? null,
     packages: state?.packages ?? [],
     dirtyAtStart: state?.dirtyAtStart?.length ?? 0,
@@ -889,8 +939,8 @@ export function formatReport({ s, rp, sessionId, suggestions, window }) {
     const r = rp.result;
     L.push('');
     L.push(`**/run-plan ${rp.nnn ?? '?'}:** groups ${rp.groups ?? '—'} (${rp.parallel ? 'parallel' : 'sequential'}) · packages ${rp.packages.join(', ') || '—'} · spec ${rp.ids.AC} AC · ${rp.ids.NFR} NFR · ${rp.ids.C} C · ${rp.ids.U} U${rp.planIds ? ` · plan §13 ${rp.planIds.AC} AC · ${rp.planIds.NFR} NFR · ${rp.planIds.C} C · ${rp.planIds.U} U` : ''} · check runs ${rp.checkRuns} (with NEW failures ${rp.runsWithNew}, NEW ${rp.newTotal}) · fix rounds ${rp.fixRounds}`);
-    const num = (v) => v ?? '—'; // a count the summary does not give is "—", not NaN
-    L.push(r ? `**Result:** ${r.status ?? '—'}${r.manualPending ? ' (manual pending)' : ''} — PASS ${num(r.pass)} · PARTIAL ${num(r.partial)} · MISSING ${num(r.missing)}${r.manual ? ` · MANUAL ${r.manual}` : ''} · open findings ${num(r.openFindings)} · rounds ${num(r.rounds)}/${num(r.roundsMax)}` : '**Result:** no summary.md yet');
+    const cell = (v) => v ?? '—'; // a count the summary does not give is "—", not NaN
+    L.push(r ? `**Result:** ${r.status ?? '—'}${r.manualPending ? ' (manual pending)' : ''}${r.noTests ? ' (no automated tests)' : ''} — PASS ${cell(r.pass)} · PARTIAL ${cell(r.partial)} · MISSING ${cell(r.missing)}${r.manual ? ` · MANUAL ${r.manual}` : ''} · open findings ${cell(r.openFindings)} · rounds ${cell(r.rounds)}/${cell(r.roundsMax)}` : '**Result:** no summary.md yet');
   }
   L.push('');
   L.push('**Suggestion candidates:**');
@@ -898,6 +948,15 @@ export function formatReport({ s, rp, sessionId, suggestions, window }) {
   if (!suggestions.length) L.push('- none from the rules — judge from the run itself');
   return L.join('\n');
 }
+
+/** docs/retros/ledger.md of a project that has none yet: retro.mjs writes it once, the skill appends the rows. */
+export const LEDGER_HEADER = `# Workflow retros
+
+One row per retrospective, newest last; earlier rows are never edited. Costs are estimates at list prices.
+
+| Date | Feature / plan | Session | Agents | Tokens (in · out · cache r · cache w) | Est. $ | Wall / active | Fix rounds | Top-3 actions |
+|------|----------------|---------|--------|----------------------------------------|--------|---------------|------------|---------------|
+`;
 
 /** Ledger row; {feature} and {actions} are filled in by the orchestrator. */
 export function ledgerRow({ s, rp, sessionId, date }) {

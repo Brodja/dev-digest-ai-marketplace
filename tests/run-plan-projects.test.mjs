@@ -11,6 +11,7 @@ import { describe, test } from 'node:test';
 import { installed, makeProject, tempDir } from './helpers/project.mjs';
 import { checks, clean, docs, member, nest, PLAN, PREFLIGHT, shop, SLICE, start } from './helpers/projects.mjs';
 
+const RETRO = 'skills/workflow-retro/scripts/retro.mjs';
 const side = { concurrency: true }; // the tests of one group only wait for child processes
 
 describe('A: one NestJS package on Jest without tests', side, () => {
@@ -171,6 +172,18 @@ describe('B: a pnpm workspace with two packages on Vitest', side, () => {
     assert.match(off.stdout, /NOT RUN — · pnpm -C packages\/api test:int — integration tests are off in this run — pass --it/);
     assert.equal((await start(p)).it, true);
     assert.match((await checks(p, 'full', ['--packages', 'packages/api'])).stdout, /§9 check INFO {4}— · pnpm -C packages\/api test:int/);
+  });
+
+  test('workflow-retro reads what run-plan wrote: groups, packages, check runs, NEW failures', async () => {
+    const p = shop();
+    await start(p);
+    await checks(p, 'baseline');
+    p.write({ 'packages/web/src/page.test.ts': '// fail: shows orders\n' });
+    await checks(p, 'full');
+    const r = await p.start(RETRO, ['--run-plan', '001']);
+    assert.equal(r.status, 0, r.all);
+    assert.match(r.stdout, /\/run-plan 001:\*\* groups 2 \(parallel\) · packages packages\/api, packages\/core, packages\/web/);
+    assert.match(r.stdout, /check runs 2 \(with NEW failures 1, NEW 1\)/);
   });
 });
 
