@@ -4,4 +4,5 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## 1.0.0 — unreleased
 
-- Plugin manifest and documents. Components are not added yet.
+- Agent `researcher`: read-only answers about the repository and the public web, with evidence and a list of what was not found.
+- Plugin manifest and documents.

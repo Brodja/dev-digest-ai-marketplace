@@ -4,4 +4,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## 1.0.0 — unreleased
 
-- Plugin manifest and documents. Components are not added yet.
+- Agent `architecture-reviewer`: read-only review of a change set, by the architecture documents of the repository and by the layer rules of `engineering-standards`. Accepts the output of `git diff -U0`.
+- Dependency on `engineering-standards` ^1.0.0.
+- Plugin manifest and documents.
