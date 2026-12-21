@@ -3,7 +3,8 @@
 A static catalog of this marketplace on GitHub Pages. It helps people find a plugin, skill, agent or hook, read its documents, check its dependencies
 and copy the install command. Installing stays in the CLI. This spec was written before the code and accepted on 2026-12-22.
 
-The **Status** columns say *v1* for what the first version contains and *Deferred* for what it leaves out.
+The **Status** columns say *Done* for what the first version contains, built and checked on 2026-12-22, and *Deferred* for what it
+leaves out. `pages.yml` is written but has not run yet: it runs after the merge to `main`.
 
 ## 1. Scope
 
@@ -37,13 +38,13 @@ git tags <name>--v<version>      ┘                                          �
 
 | Route | Screen | Status |
 |-------|--------|--------|
-| `#/` | Search box, counts, plugin cards, latest changelog entries | v1 |
-| `#/search?q=<text>&kind=<kind>` | Results as cards, a kind filter, the state kept in the URL | v1 |
-| `#/plugin/<name>` | Plugin page (§6) | v1 |
-| `#/artifact/<plugin>:<component>` | Page of a skill, agent, hook or command (§6) | v1 |
-| `#/whats-new` | Every changelog entry, newest first, with its release status | v1 |
-| `#/getting-started` | Add the marketplace, install, update, remove | v1 |
-| Any other route | "Not found", with a link home | v1 |
+| `#/` | Search box, counts, plugin cards, latest changelog entries | Done |
+| `#/search?q=<text>&kind=<kind>` | Results as cards, a kind filter, the state kept in the URL | Done |
+| `#/plugin/<name>` | Plugin page (§6) | Done |
+| `#/artifact/<plugin>:<component>` | Page of a skill, agent, hook or command (§6) | Done |
+| `#/whats-new` | Every changelog entry, newest first, with its release status | Done |
+| `#/getting-started` | Add the marketplace, install, update, remove | Done |
+| Any other route | "Not found", with a link home | Done |
 | Dependency graph, curated collections, command palette | — | Deferred |
 
 The id of a component is `<plugin>:<component>`, the name Claude Code itself uses. For a hooks file the component is the file stem
@@ -95,6 +96,8 @@ a folder of this repository are listed with their catalog fields only (Deferred:
   `description` ×2 and `text` ×1. `text` is the README for a plugin, `SKILL.md` for a skill, the prompt for an agent, and the description, matchers and
   scripts for a hook.
 - Terms match by prefix, and terms of four or more letters also match fuzzily. Any term can match, and results are ranked by score.
+  Filler words ("I need a … for") are dropped. A kind word (`skill`, `agents`, `hook` …) is not searched for: it ranks that kind higher, so
+  "a skill for zod" puts the skill above the plugin that contains it.
 - After the search the results can be filtered by kind (all, plugin, skill, agent, hook, command), with a count for each.
 - The query and the kind are kept in the URL. An empty query lists everything: plugins first, then components by name.
 - A card shows the kind, the name, the plugin (for a component) or the version (for a plugin), a description clamped to three lines with the matched
@@ -170,12 +173,12 @@ run. The repository setting **Pages → Source** must be "GitHub Actions".
 
 | Feature | Status |
 |---------|--------|
-| `build-index` with tests: fields of §4, deterministic output, tags | v1 |
-| Search, cards, kind filter, URL state | v1 |
-| Plugin, component, What's new, Getting started and Not found pages | v1 |
-| Sanitised Markdown, GitHub links, in-page anchors, CSP | v1 |
-| Dark and light themes, one strings file, keyboard support, responsive layout | v1 |
-| `site.yml` and `pages.yml` | v1 |
+| `build-index` with tests: fields of §4, deterministic output, tags | Done |
+| Search, cards, kind filter, URL state | Done |
+| Plugin, component, What's new, Getting started and Not found pages | Done |
+| Sanitised Markdown, GitHub links, in-page anchors, CSP | Done |
+| Dark and light themes, one strings file, keyboard support, responsive layout | Done |
+| `site.yml` and `pages.yml` | Done |
 | Dependency graph, collections, command palette, RSS or JSON feed | Deferred |
 | Mermaid diagrams, syntax highlighting | Deferred |
 | Components from `plugin.json` paths, MCP and LSP servers, output styles | Deferred: no plugin here uses them |
