@@ -69,11 +69,12 @@ export function reconcileMigrationTags(files) {
   }
 }
 
-const UI = ['react', 'next', 'vue', 'nuxt', 'svelte', '@angular/core', 'solid-js', 'preact'];
-const BACKEND = [
+export const UI = ['react', 'next', 'vue', 'nuxt', 'svelte', '@angular/core', 'solid-js', 'preact'];
+export const BACKEND = [
   'fastify', 'express', '@nestjs/core', 'koa', 'hono', '@hapi/hapi', 'drizzle-orm', '@prisma/client', 'typeorm', 'knex', 'kysely',
   'pg', 'postgres', 'mongoose',
 ];
+export const POSTGRES = ['pg', 'postgres', '@neondatabase/serverless'];
 
 /**
  * Which skill covers a changed file: a dependency of its package decides, not the name of its folder. The
@@ -84,9 +85,9 @@ export const SKILL_RULES = [
   { skill: 'engineering-standards:frontend-architecture', files: 'code', when: 'a UI library', test: (has) => has(UI) },
   { skill: 'engineering-standards:react-best-practices', files: 'code', when: 'react, next', test: (has) => has(['react', 'next']) },
   { skill: 'engineering-standards:react-testing-library', files: 'tests', when: '@testing-library/react', test: (has) => has(['@testing-library/react']) },
-  { skill: 'engineering-standards:fastify-best-practices', files: 'code', when: 'fastify', test: (has) => has(['fastify', '@nestjs/platform-fastify']) },
+  { skill: 'engineering-standards:fastify-best-practices', files: 'code', when: 'fastify, @nestjs/platform-fastify', test: (has) => has(['fastify', '@nestjs/platform-fastify']) },
   { skill: 'engineering-standards:drizzle-orm-patterns', files: 'code', when: 'drizzle-orm', test: (has) => has(['drizzle-orm']) },
-  { skill: 'engineering-standards:postgresql-table-design', files: 'schema', when: 'a PostgreSQL driver', test: (has) => has(['pg', 'postgres', '@neondatabase/serverless']) },
+  { skill: 'engineering-standards:postgresql-table-design', files: 'schema', when: 'a PostgreSQL driver', test: (has) => has(POSTGRES) },
   { skill: 'engineering-standards:zod', files: 'code', when: 'zod', test: (has) => has(['zod']) },
   { skill: 'engineering-standards:security', files: 'code', when: 'always', test: () => true },
 ];
