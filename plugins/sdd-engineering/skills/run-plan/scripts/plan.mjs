@@ -78,16 +78,22 @@ export function sectionsOf(text) {
   return out;
 }
 
+// The fields of a task. With the colon outside the bold text only these names end a field: `(**new**: the contract)` in
+// *Owns* is a remark, not the next field.
+const TASK_FIELDS = 'Surface|AC|Owns|Depends on|Skills|INSIGHTS|Steps|Acceptance|Verify';
+const NEXT_FIELD = new RegExp(String.raw`\*\*(?:[A-Za-z][A-Za-z ]*:\*\*|(?:${TASK_FIELDS})\*\*\s*:)`);
+
 /**
- * Text of a bold field `**Name:**` in a task block: the rest of its line up to the next `**X:**` on the
+ * Text of a bold field of a task block, `**Name:**` or `**Name**:`: the rest of its line up to the next field on the
  * same line, plus the indented continuation lines under it. null when the field is absent.
  */
 export function fieldText(blockLines, name) {
-  const tag = `**${name}:**`;
-  const i = blockLines.findIndex((l) => l.includes(tag));
+  const tag = new RegExp(String.raw`\*\*${name}(?::\*\*|\*\*\s*:)`);
+  const i = blockLines.findIndex((l) => tag.test(l));
   if (i === -1) return null;
-  let first = blockLines[i].slice(blockLines[i].indexOf(tag) + tag.length);
-  const next = first.search(/\*\*[A-Za-z][A-Za-z ]*:\*\*/);
+  const at = tag.exec(blockLines[i]);
+  let first = blockLines[i].slice(at.index + at[0].length);
+  const next = first.search(NEXT_FIELD);
   if (next !== -1) first = first.slice(0, next).replace(/[·\s]+$/, '');
   const rest = [];
   for (let j = i + 1; j < blockLines.length && /^\s+\S/.test(blockLines[j]); j++) rest.push(blockLines[j]);

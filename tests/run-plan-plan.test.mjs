@@ -1,12 +1,14 @@
 // plan.mjs of the run-plan skill: reading a plan and its spec, slices, sides and decisions. No git, no disk.
 // Owns, §9 checks and preflight: run-plan-scope.test.mjs.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { describe, test } from 'node:test';
 import {
-  decisionsFor, expandAlias, handoffSides, hsIn, idsIn, itemSides, parseDecisions, parseHandoff, parsePlan, parseSpec, pathAliases, sliceHandoff, sliceTasks, specCandidates,
+  decisionsFor, expandAlias, fieldText, handoffSides, hsIn, idsIn, itemSides, parseDecisions, parseHandoff, parsePlan, parseSpec, pathAliases, sliceHandoff, sliceTasks, specCandidates,
   specText as specTextOf, taskRefs, testWaves, untraced,
 } from '../plugins/sdd-engineering/skills/run-plan/scripts/plan.mjs';
 import { PLAN_REL, planText, SPEC_REL, specText, workspace } from './helpers/plan.mjs';
+import { script } from './helpers/project.mjs';
 
 const project = workspace();
 const plan = (text = planText) => parsePlan(text, PLAN_REL, project);
@@ -117,6 +119,37 @@ describe('parsePlan', () => {
     assert.equal(it("pnpm -C apps/api exec vitest run --exclude '**/*.it.test.ts'"), false);
     assert.equal(it('pnpm -C apps/api test'), false);
     assert.equal(it('pnpm -C apps/api test:int'), true);
+  });
+});
+
+describe('fields of a task: `**Owns:**` and `**Owns**:`', () => {
+  const outside = (text) => text.replace(/\*\*(Surface|AC|Owns|Depends on|Skills|INSIGHTS|Steps|Acceptance|Verify):\*\*/g, '**$1**:');
+  const withoutText = ({ text, ...rest }) => rest;
+  test('a plan with the colon outside the bold text gives the same tasks', () => {
+    const other = outside(planText);
+    assert.ok(other.includes('· **AC**: AC-1') && !other.includes('**Owns:**'));
+    assert.deepEqual(plan(other).tasks.map(withoutText), plan().tasks.map(withoutText));
+  });
+  test('both forms on one line: each ends the field before it', () => {
+    const line = ['- **Surface**: api · **AC:** AC-1, AC-2 · **Owns** : `a/b.ts`'];
+    assert.deepEqual(['Surface', 'AC', 'Owns'].map((f) => fieldText(line, f)), ['api', 'AC-1, AC-2', '`a/b.ts`']);
+  });
+  test('a bold remark with a colon is not a field: the paths after it still count', () => {
+    assert.equal(fieldText(['- **Owns:** `a.ts` (**new**: the contract), `b.ts`'], 'Owns'), '`a.ts` (**new**: the contract), `b.ts`');
+  });
+  test('a longer or shorter name is another field', () => {
+    assert.equal(fieldText(['- **AC-1**: text', '- **Owns paths:** `a.ts`'], 'AC'), null);
+    assert.equal(fieldText(['- **Owns paths:** `a.ts`'], 'Owns'), null);
+  });
+  test('the example in the README of the skill is read completely', () => {
+    const readme = fs.readFileSync(script('skills/run-plan/README.md'), 'utf8').replace(/\r/g, '');
+    const example = /exactly as the scripts read it:\n\n```markdown\n([\s\S]*?)\n```/.exec(readme)?.[1];
+    assert.ok(example, 'the README shows a task');
+    const [t] = parsePlan(`# Plan 001 — X\n\n## 8. Tasks\n${example}\n`, 'docs/plans/001-x.md').tasks;
+    assert.deepEqual([t.id, t.title, t.group, t.ids], ['T1', 'Contract and route', 'A', ['AC-1', 'C-1', 'NFR-1']]);
+    assert.deepEqual(t.owns, ['packages/api/src/orders/', 'packages/api/src/app.ts']);
+    assert.deepEqual([t.dependsOn, t.skills, t.verify], [[], ['engineering-standards:onion-architecture', 'engineering-standards:zod'], ['npm test -- orders']]);
+    assert.ok(t.hasAcceptance && !t.stack);
   });
 });
 

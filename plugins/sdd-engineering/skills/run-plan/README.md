@@ -96,6 +96,26 @@ Integration tests (a script or a path with `int`, `integration` or `it` in its n
 
 *Skills* takes full names (`engineering-standards:zod`); a bare name means engineering-standards.
 
+A task in §8, exactly as the scripts read it:
+
+```markdown
+### Implementer A — API
+#### T1 — Contract and route
+- **Surface:** packages/api · **AC:** AC-1, C-1 (NFR-1)
+- **Owns:** `packages/api/src/orders/` (*new*), `packages/api/src/app.ts`
+- **Depends on:** —
+- **Skills:** engineering-standards:onion-architecture, engineering-standards:zod
+- **INSIGHTS:** —
+- **Steps:** 1. Add the contract. 2. Add the route.
+- **Acceptance:**
+  - [ ] `GET /orders` answers with the shape of C-1
+- **Verify:** `npm test -- orders`
+```
+
+- The colon may stand inside or outside the bold text: `**Owns:**` and `**Owns**:` are the same field.
+- A field ends at the next field of the same line. Indented lines under it belong to it.
+- A single-agent plan has no `### Implementer` headings. Only paths in backticks count in *Owns*.
+
 ## State: `.run-plan/<NNN>/`
 
 `.run-plan/` has its own `.gitignore`. `--run <id>` uses another folder name, for a run by hand.
