@@ -22,6 +22,9 @@ plugins/<name>/
 A plugin works in a project it has never seen. Do not assume folder names, a package manager or commands: read them from the project, and say so when
 something is not found.
 
+The `name` of a plugin is permanent: after a rename, existing installations break unless the catalog maps the old name in `renames`. The version lives
+only in `plugin.json`, and users get an update only when it changes ([RELEASES.md](RELEASES.md)).
+
 ## Paths
 
 | Need | Write | Not |
@@ -30,6 +33,9 @@ something is not found.
 | A file of this plugin, in a skill, an agent or a hook | `${CLAUDE_PLUGIN_ROOT}/scripts/x.mjs` | `../..`, an absolute path |
 | A skill or agent of another plugin | `<plugin>:<component>` | A path: each plugin is copied to its own folder |
 | The user's project | Its root from `git rev-parse --show-toplevel` | The location of the script: after installation it is a cache folder |
+
+Claude Code fills in `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_SKILL_DIR}` in the text of an agent or a skill and in a hook command. A command run through
+the Bash tool does not have them as environment variables, so write the path into the text of the command.
 
 Agents cannot read plugin files silently: the plugin folder is outside the project, so `Read` asks the user, and fails when nobody can answer
 (*probed*). Put text that an agent always needs into its prompt or into a skill.

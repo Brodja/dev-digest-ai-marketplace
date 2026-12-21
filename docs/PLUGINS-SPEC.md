@@ -262,3 +262,23 @@ Also seen: installing `sdd-engineering` from git brought in its three dependenci
 | Spec folder | `docs/specs/`, next to `docs/plans/` |
 | Licence | MIT for our files, copyright holder Brodja; third-party skills in `THIRD_PARTY_NOTICES.md` of the plugin that contains them |
 | Fixed eval scenario | The planner refuses a draft spec, and both agents ask questions. The prompt therefore contains the execution mode, the answers and an explicit approval; the main session, not a subagent, sets `Status: approved` |
+| Shared skills as symbolic links in each plugin (documented) | Not adopted: a second copy of the skill, listed twice; an installation from a local path skips the link; links need extra rights on Windows |
+| No `version`, users follow commits (documented) | Not adopted: 1.0.0 and 1.1.0 must be fixed releases with a way back |
+| Catalog entries pinned to a commit | Not adopted: entries use relative paths, which have no `sha`; the ref of the catalog and the tags do this |
+| A `bin/` folder for the scripts (documented) | Not adopted: it puts our scripts on the user's `PATH`, and some Claude apps refuse such a plugin |
+| Minimum version of Claude Code | Not stated as 2.1.110, which is often quoted: no page of the documentation says so. `COMPATIBILITY.md` names the tested version and the versions the documentation states |
+
+## 14. Sources
+
+Claude Code documentation, read on 2026-12-21: [marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference),
+[manifest](https://code.claude.com/docs/en/plugins/manifest-reference), [publishing](https://code.claude.com/docs/en/plugins/publish),
+[hosting a marketplace](https://code.claude.com/docs/en/plugins/host-marketplace), [loading](https://code.claude.com/docs/en/plugins/loading),
+[components](https://code.claude.com/docs/en/plugins/components), [dependencies](https://code.claude.com/docs/en/plugins/dependencies),
+[CLI](https://code.claude.com/docs/en/plugins/cli-reference), [hooks](https://code.claude.com/docs/en/hooks), [subagents](https://code.claude.com/docs/en/sub-agents),
+[skills](https://code.claude.com/docs/en/skills), [plugin evals](https://code.claude.com/docs/en/plugin-evals), [security](https://code.claude.com/docs/en/plugins/security).
+
+Opinions we weighed, none of them binding: [Thoughtworks Technology Radar](https://www.thoughtworks.com/radar/tools/claude-code-plugin-marketplace) (a Git-hosted
+team marketplace instead of copies), [wshobson/agents](https://github.com/wshobson/agents/blob/main/docs/architecture.md) (one purpose per plugin, details in
+reference files), [PromptArmor](https://promptarmor.substack.com/p/hijacking-claude-code-via-injected) (a hook that approves its own commands; hence a guard that
+only blocks). Reports [#25834](https://github.com/anthropics/claude-code/issues/25834) and [#60477](https://github.com/anthropics/claude-code/issues/60477) on
+preloading were checked by P1 and P2.
