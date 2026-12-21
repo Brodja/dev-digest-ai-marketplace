@@ -164,4 +164,5 @@ Without an argument the base is the default branch of the remote, then `main`, t
 - `related` finds tests through static imports, as Vitest and Jest do; `full` runs the rest.
 - A script that writes files without one of the known flags is only found out after it ran, by the comparison of files. Ignored files are not compared.
 - An exit code cannot tell a new problem from an old one: when lint failed in the baseline, a new lint error stays invisible, and the line says so.
+- Checks run with `CI=1`, so that nothing waits for input: a test whose snapshot is not in the project yet fails instead of writing it.
 - Yarn Plug'n'Play has no `node_modules`: tests run through the script, exit code only.
