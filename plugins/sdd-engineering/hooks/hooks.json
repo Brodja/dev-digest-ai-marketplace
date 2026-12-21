@@ -1,0 +1,17 @@
+{
+  "description": "Keeps the agents of sdd-engineering inside their own paths. It only blocks and ignores every other caller.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|Agent|Task|Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/agent-guard.mjs"]
+          }
+        ]
+      }
+    ]
+  }
+}

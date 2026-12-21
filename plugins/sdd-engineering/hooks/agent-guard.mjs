@@ -1,279 +1,230 @@
 #!/usr/bin/env node
-// PreToolUse guard for the project subagents. Wired from the `hooks` block in each agent's frontmatter,
-// so it runs only while that agent is active:
+// PreToolUse guard for the agents of this plugin. hooks.json starts it in every session and for every agent, so the first
+// question is who calls:
 //
-//   node "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-guard.mjs" <role> || exit 2
+//   no agent_type (the main session), any other agent, a bare `implementer`, unreadable input → exit 0, no output
+//   exactly `sdd-engineering:<role>`, a role below → the rules of that role; a violation is exit 2 with the reason
+//   an error after the caller is known to be ours → exit 2: our agents fail closed
 //
-// Roles (agent files that wire them):
-//   implementation-planner  implementation-planner.md  Write/Edit only docs/plans/**/*.md (any letter case);
-//                                 Agent only `researcher`
-//   implementer  implementer.md   no do-not-touch paths; no history-changing git, no `docker compose down -v`
-//   test-writer  test-writer.md   Write/Edit only test paths; Bash with the implementer's denylist
-//   doc-writer   doc-writer.md    Write/Edit only Markdown under docs/ and <pkg>/docs/ (not docs/plans/,
-//                                 docs/agent-prompts/, docs/agent-skills/); no Bash
-//   spec-creator spec-creator.md  Write/Edit only specs/**/*.md and <pkg>/specs/**/*.md (server, client,
-//                                 reviewer-core, mcp-server), never a README.md or TEMPLATE.md there;
-//                                 Agent only `researcher`; no Bash; MCP only the read-only devdigest tools
-//   readonly     architecture-reviewer.md, plan-verifier.md — every routed tool is blocked (second layer
-//                behind their `tools: Read, Glob, Grep` allowlist)
+//   spec-creator            writes docs/specs/**/*.md except the template; starts only research-tools:researcher; no shell
+//   implementation-planner  writes docs/plans/**/*.md; starts only research-tools:researcher; no shell
+//   implementer             writes project files except lockfiles, .env*, migrations tracked in git, .claude/, specs, plans
+//                           and generated output; shell without git commands that change history or the branch
+//   test-writer             writes only test files (scripts/paths.mjs), minus everything the implementer may not write;
+//                           the same shell rules
+//   plan-verifier           nothing: every routed tool is blocked
+//   Skill                   the first four agents load the skills of engineering-standards and engineering-insights of this plugin
 //
-// Reads the hook event JSON from stdin. Exit 0 with no output = no decision (the normal permission flow
-// continues). Exit 2 = block the tool call; stderr goes back to the agent as the reason.
-// Fails closed: a bad role, unreadable input or a failed git check blocks the call. The `|| exit 2` in
-// the hook command also turns a crash or a missing `node` into a block instead of a silent pass.
-// Deny checks ignore letter case, because NTFS does: `.CLAUDE/x` is the same folder as `.claude/x`.
-// Allow lists stay case-sensitive, so a case variant falls through to a block (fail closed) — except the
-// implementation-planner's docs/plans/ check, which compares the lower-cased path on purpose: on NTFS
-// `DOCS/Plans/x.md` is the same file as `docs/plans/x.md`. Every allow pattern accepts subfolders.
-// This is a guardrail against mistakes, not a sandbox: Bash can still write files, and test code that
-// test-writer runs can reach any file.
-// Tests: node --test .claude/hooks/agent-guard.test.mjs
+// The hook only blocks: it never prints a decision that allows a call, so it cannot widen permissions. Deny checks ignore
+// letter case, because Windows and macOS do. Allow lists are case-sensitive, so a variant is blocked, except docs/plans/:
+// there the variant is the same folder. It is a guardrail against mistakes, not a sandbox: a shell command can still
+// write any file.
+import { execFileSync } from 'node:child_process';
+import { readFileSync, realpathSync, writeSync } from 'node:fs';
+import path from 'node:path';
 
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import path from "node:path";
+const PREFIX = 'sdd-engineering:';
+const RESEARCHER = 'research-tools:researcher';
+const FILE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+const AGENT_TOOLS = new Set(['Agent', 'Task']);
 
-const role = process.argv[2];
-const projectDir = path.resolve(process.env.CLAUDE_PROJECT_DIR || process.cwd());
+const ROLES = {
+  'spec-creator': { file: specFile, agent: onlyResearcher, skill: ownSkills },
+  'implementation-planner': { file: planFile, agent: onlyResearcher, skill: ownSkills },
+  implementer: { file: projectFile, shell: safeShell, skill: ownSkills },
+  'test-writer': { file: testFile, shell: safeShell, skill: ownSkills },
+  'plan-verifier': {},
+};
 
-function block(reason) {
-  process.stderr.write(
-    `agent-guard[${role ?? "?"}] BLOCKED: ${reason}\n` +
-      `  hook: ${process.argv[1]} | CLAUDE_PROJECT_DIR=${process.env.CLAUDE_PROJECT_DIR ?? "<unset>"}\n`,
-  );
-  process.exit(2);
+const block = (reason) => { throw new Error(reason); };
+
+let rules; // ../scripts/paths.mjs, loaded only for our agents: a broken file must not disturb anybody else
+
+// ------------------------------------------------------------------------------------------ paths
+
+const real = (p) => { try { return realpathSync.native(p); } catch { return path.resolve(p); } };
+const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, LC_ALL: 'C' } });
+
+/** The project around the session: { base, roots, inGit }. The root has up to two spellings: as opened, and without links. */
+function projectOf(event) {
+  const base = path.resolve(process.env.CLAUDE_PROJECT_DIR || event.cwd || process.cwd());
+  let out;
+  try {
+    out = git(base, ['rev-parse', '--show-cdup', '--show-toplevel']).replace(/\r/g, '').split('\n');
+  } catch (err) {
+    if (!/not a git repository/i.test(String(err.stderr ?? ''))) block(`git could not name the root of the project (${firstLine(err)})`);
+    return { base, roots: [base, real(base)], inGit: false };
+  }
+  const top = path.resolve(out[1]);
+  const opened = path.resolve(base, out[0]);
+  return { base, roots: [...(same(real(opened), real(top)) ? [opened] : []), top, real(top)], inGit: true };
 }
 
-const allow = () => process.exit(0);
-
-let event;
-try {
-  event = JSON.parse(readFileSync(0, "utf8"));
-} catch (err) {
-  block(`cannot parse the hook input (${err.message})`);
-}
-
-const tool = event.tool_name ?? "";
-const input = event.tool_input ?? {};
-const FILE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+const firstLine = (err) => String(err.stderr || err.message).trim().split('\n')[0];
 
 /**
- * Target file of a file tool: `rel` is repo-relative with `/` separators in the input's letter case,
- * `lc` is the same path lower-cased (for deny checks), `inside` is false outside the project.
+ * The file a tool wants to write: `rel` from the root of the project with `/` separators, `lc` the same path for deny
+ * checks — lower-cased and without the dots and spaces that Windows drops from the end of a name.
  */
-function target() {
-  const raw = input.file_path ?? input.notebook_path ?? "";
-  if (!raw) block(`${tool} call without a file path`);
-  const abs = path.resolve(projectDir, raw);
-  const relNative = path.relative(projectDir, abs);
-  const inside = relNative !== "" && !relNative.startsWith("..") && !path.isAbsolute(relNative);
-  const rel = relNative.split(path.sep).join("/");
-  return { abs, rel, lc: rel.toLowerCase(), inside };
+function target(input, event, tool) {
+  const raw = input.file_path ?? input.notebook_path;
+  if (typeof raw !== 'string' || !raw) block(`${tool} without a file path`);
+  const project = projectOf(event);
+  const given = raw.replace(/\\/g, '/');
+  const foreign = /^~(\/|$)/.test(given) || (process.platform !== 'win32' && /^[A-Za-z]:/.test(given));
+  const abs = path.resolve(project.base, typeof event.cwd === 'string' ? event.cwd : '', given);
+  const rels = foreign ? [] : project.roots.map((root) => path.relative(root, abs)).filter((r) => r && r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r));
+  if (!rels.length) block(`'${raw}' is outside the project — write only inside it`);
+  const rel = rels[0].split(path.sep).join('/');
+  if (process.platform === 'win32' && rel.includes(':')) block(`'${raw}' names a stream of a file — write the file itself`);
+  const lc = rel.toLowerCase().split('/').map((s) => s.replace(/[. ]+$/, '') || s).join('/');
+  return { rel, lc, root: project.roots[0], inGit: project.inGit };
 }
 
-/** Case-insensitive `git ls-files` lookup, so `MIGRATIONS/0000_init.SQL` still counts as tracked. */
-function isTrackedInGit(rel) {
+/** Does git say yes? Exit 1 is a no; any other failure is an error, so our agent is blocked. */
+function gitSays(root, args) {
   try {
-    const out = execFileSync("git", ["ls-files", "--", `:(icase,literal)${rel}`], { cwd: projectDir, encoding: "utf8" });
-    return out.trim() !== "";
+    return git(root, args);
   } catch (err) {
-    block(`could not run 'git ls-files' to check ${rel} (${err.message.split("\n")[0]})`);
+    if (err.status === 1) return false;
+    return block(`git could not check the path (${firstLine(err)})`);
   }
 }
 
-// Deny patterns, matched against the lower-cased path.
-const GENERATED = /(^|\/)(node_modules|dist|\.next)\//;
-const LOCKFILE = /(^|\/)(pnpm-lock\.yaml|package-lock\.json)$/;
-const MIGRATIONS = "server/src/db/migrations/";
-
-/** Blocks secrets, lockfiles and generated output — the do-not-touch items every writing role shares. */
-function denyShared({ rel, lc }) {
-  const base = lc.split("/").pop() ?? "";
-  if (LOCKFILE.test(lc)) {
-    block(`'${rel}' is a lockfile — change it only through that package's manager (pnpm in client/server, npm in reviewer-core/e2e)`);
-  }
-  if (/^\.env(\..+)?$/.test(base) && base !== ".env.example") block(`'${rel}' holds secrets — do not write it`);
-  if (GENERATED.test(lc)) block(`'${rel}' is generated output`);
+function denyTouched({ rel, lc, root, inGit }) {
+  if (rules.isLockfile(lc)) block(`'${rel}' is a lockfile — only the package manager changes it; report the need for a dependency`);
+  if (rules.isEnvFile(lc)) block(`'${rel}' may hold secrets — leave it alone and name the variable you need in the report`);
+  if (rules.isGenerated(lc)) block(`'${rel}' is generated output — change its source instead`);
+  if (inGit && rules.maybeGenerated(lc) && gitSays(root, ['check-ignore', '--', rel]) !== false) block(`'${rel}' is generated output that git ignores — change its source instead`);
 }
 
-// ------------------------------------------------------------------------------- implementation-planner
-
-function guardImplementationPlanner() {
-  if (FILE_TOOLS.has(tool)) {
-    const { abs, rel, lc, inside } = target();
-    if (!inside || !/^docs\/plans\/[^\0]+\.md$/.test(lc)) {
-      block(`implementation-planner may write only docs/plans/*.md — refused ${tool} of '${inside ? rel : abs}'`);
-    }
-    return allow();
+function denyForCode(t) {
+  denyTouched(t);
+  const { rel, lc, root, inGit } = t;
+  if (/(^|\/)\.claude\//.test(lc)) block(`'${rel}' is configuration of Claude Code — report the change it needs`);
+  if (lc.startsWith('docs/specs/')) block(`'${rel}' is a spec, read-only for you — report the difference as a deviation`);
+  if (lc.startsWith('docs/plans/')) block(`'${rel}' is a plan, read-only for you — report the difference as a deviation`);
+  if (inGit && rules.isMigration(lc) && gitSays(root, ['ls-files', '--', `:(icase,literal)${lc}`])) {
+    block(`'${rel}' is a migration that is already in git — never edit it, generate a new one with the command of the project`);
   }
-  if (tool === "Agent" || tool === "Task") {
-    const type = input.subagent_type ?? "general-purpose (default)";
-    if (type !== "researcher") block(`implementation-planner may delegate only to 'researcher' — refused '${type}'`);
-    return allow();
-  }
-  return allow();
 }
 
-// ------------------------------------------------------------------------------------------ implementer
+// ------------------------------------------------------------------------------------------ files per role
 
-function guardImplementerFile() {
-  const t = target();
-  const { abs, rel, lc, inside } = t;
-  if (!inside) block(`${tool} outside the project is out of scope — '${abs}'`);
-  denyShared(t);
-  if (lc.startsWith(MIGRATIONS) && isTrackedInGit(rel)) {
-    block(`'${rel}' is an applied migration (tracked in git) — never edit it; generate a new one with 'pnpm -C server db:generate'`);
-  }
-  if (lc.startsWith("server/clones/")) block(`'${rel}' is a runtime checkout of an imported repo, not our source`);
-  if (lc.startsWith(".claude/")) block(`'${rel}' is agent/skill/hook config — out of the implementer's scope`);
-  if (lc.startsWith("docs/plans/")) block(`'${rel}' is the plan — read-only for the implementer; report deviations instead`);
-  return allow();
+function specFile(t) {
+  denyTouched(t);
+  if (!/^docs\/specs\/(.+\/)?[^/]+\.md$/.test(t.rel)) block(`'${t.rel}' — spec-creator writes only docs/specs/**/*.md; report any other change`);
+  if (t.lc.endsWith('/template.md')) block(`'${t.rel}' is the spec template of the project — people edit it; report the change it needs`);
 }
 
-// git subcommands that change history, the branch or the working tree outside the agent's own edits.
-const GIT_DENY = new Set(["commit", "push", "checkout", "switch", "reset", "rebase", "merge", "restore", "clean", "cherry-pick", "revert", "am", "pull"]);
-const GIT_OPTS_WITH_VALUE = new Set(["-c", "--git-dir", "--work-tree", "--namespace"]);
+function planFile(t) {
+  if (!/^docs\/plans\/.+\.md$/.test(t.lc)) block(`'${t.rel}' — implementation-planner writes only docs/plans/**/*.md; report any other change`);
+}
 
-/** Shell denylist shared by implementer and test-writer: no history-changing git, no volume wipe. */
-function guardShellDenylist() {
-  const command = String(input.command ?? "");
-  for (const segment of command.split(/&&|\|\||[;|\n]/)) {
-    const words = segment
-      .trim()
-      .split(/\s+/)
-      .map((w) => w.replace(/^["']|["']$/g, "").toLowerCase());
-    const g = words.findIndex((w) => w === "git" || w.endsWith("/git") || w.endsWith("git.exe"));
+function projectFile(t) {
+  denyForCode(t);
+}
+
+function testFile(t) {
+  denyForCode(t);
+  if (!rules.isTestPath(t.rel)) {
+    block(`'${t.rel}' — test-writer writes only test files: ${rules.TEST_PATHS_TEXT}. Report what production code, configs or package files need`);
+  }
+}
+
+// ------------------------------------------------------------------------------------------ agents and skills
+
+function onlyResearcher(input) {
+  const type = input.subagent_type ?? 'the default agent';
+  if (type !== RESEARCHER) block(`'${type}' — you may start only ${RESEARCHER}`);
+}
+
+function ownSkills(input) {
+  const skill = input.skill ?? input.command ?? 'no name';
+  if (!/^engineering-standards:[a-z0-9]+(-[a-z0-9]+)*$/.test(skill) && skill !== `${PREFIX}engineering-insights`) {
+    block(`skill '${skill}' — you may load only the skills of engineering-standards, by full name, and ${PREFIX}engineering-insights`);
+  }
+}
+
+// ------------------------------------------------------------------------------------------ shell
+
+const GIT_VALUE_OPTIONS = new Set(['-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix']); // -C, lower-cased, is -c
+const GIT_ALWAYS = new Set([
+  'commit', 'push', 'checkout', 'switch', 'reset', 'rebase', 'merge', 'restore', 'clean', 'cherry-pick', 'revert', 'am', 'pull', 'bisect',
+  'update-ref', 'filter-branch', 'filter-repo', 'fast-import',
+]);
+const named = (args) => args.filter((a) => !a.startsWith('-'));
+const LISTS_REFS = /^(-l|--list|-n\d*|-v|--verify|--contains|--no-contains|--merged|--no-merged|--points-at|--sort|--format)(=.*)?$/;
+
+/** Is this git command one that changes history, the branch or files outside the agent's own edits? Words are lower-cased. */
+function changesHistory(sub, args) {
+  if (GIT_ALWAYS.has(sub)) return true;
+  switch (sub) {
+    case 'stash': return !['list', 'show'].includes(args[0]);
+    case 'worktree': return args[0] !== 'list';
+    case 'reflog': return ['expire', 'delete', 'drop'].includes(args[0]);
+    case 'replace': return !args.some((a) => /^(-l|--list)$/.test(a));
+    case 'symbolic-ref': return named(args).length > 1 || args.some((a) => /^(-d|--delete)$/.test(a));
+    case 'branch':
+      if (args.some((a) => /^-[a-z]*[dmcfu][a-z]*$|^--(delete|move|copy|force|set-upstream-to|unset-upstream|edit-description)/.test(a))) return true;
+      return named(args).length > 0 && !args.some((a) => LISTS_REFS.test(a) && a !== '-v');
+    case 'tag':
+      if (args.some((a) => /^-[a-z]*[dasfmeu]$|^--(delete|annotate|sign|force|message|file|edit|local-user)/.test(a))) return true;
+      return args.length > 0 && !args.some((a) => LISTS_REFS.test(a));
+    case 'fetch': return named(args).some((a) => a.includes(':') && !/^[a-z+]+:\/\/|@/.test(a));
+    default: return false;
+  }
+}
+
+function safeShell(input) {
+  if (typeof input.command !== 'string') block('a shell call without a command');
+  // Joined lines and redirects first: neither `git \<newline> commit` nor `git branch 2>/dev/null` may change the answer.
+  const text = input.command.replace(/\\\r?\n/g, ' ').replace(/(?:\d|&)?>{1,2}\s*(?:&\d|[^\s;|&()`]+)/g, ' ');
+  for (const segment of text.split(/&&|\|\||\$\(|[;|&\r\n`()]/)) {
+    const words = segment.trim().split(/\s+/).map((w) => w.replace(/^["'{\\]+|["'}]+$/g, '').toLowerCase()).filter(Boolean);
+    const g = words.findIndex((w) => /(^|[\\/])git(\.exe)?$/.test(w));
     if (g !== -1) {
       let i = g + 1;
-      // `-C <path>` takes a value too; compared lower-cased, it is `-c`.
-      while (i < words.length && words[i]?.startsWith("-")) i += GIT_OPTS_WITH_VALUE.has(words[i] ?? "") ? 2 : 1;
-      const sub = words[i] ?? "";
-      const rest = words.slice(i + 1);
-      const stashReadOnly = sub === "stash" && ["list", "show"].includes(rest[0] ?? "");
-      const branchWrite = sub === "branch" && rest.some((w) => !w.startsWith("-") || /^-(d|m|c|f)$|^--(delete|move|copy|force)$/.test(w));
-      if (GIT_DENY.has(sub) || (sub === "stash" && !stashReadOnly) || branchWrite) {
-        block(`'git ${sub}' is not allowed — work in the current branch, never commit, and leave the working tree to the caller`);
+      for (; words[i]?.startsWith('-'); i++) {
+        const option = words[i];
+        const value = GIT_VALUE_OPTIONS.has(option) ? words[++i] ?? '' : option.replace(/^[^=]*=/, '');
+        if (/^(-c|--config-env)(=|$)/.test(option) && value.replace(/^["']/, '').startsWith('alias.')) block('a git alias on the command line — write the git command itself');
+      }
+      const sub = words[i] ?? '';
+      if (changesHistory(sub, words.slice(i + 1))) {
+        block(`'git ${sub}' here changes history, the branch or the working tree — stay on the current branch, never commit, and leave that to the caller; read-only git is fine`);
       }
     }
-    const isCompose = words.includes("docker-compose") || (words.includes("docker") && words.includes("compose"));
-    if (isCompose && words.includes("down") && words.some((w) => w === "-v" || w === "--volumes")) {
-      block(`'docker compose down -v' deletes the devdigest_pgdata volume with every imported repo and review`);
+    const isCompose = words.some((w) => /(^|[\\/])docker-compose(\.exe)?$/.test(w)) || (words.includes('docker') && words.includes('compose'));
+    if (isCompose && words.includes('down') && words.some((w) => /^(-v|--volumes)(=.*)?$/.test(w))) {
+      block("'docker compose down -v' deletes the volumes with the data of the project — use 'docker compose down' or 'stop'");
     }
   }
-  return allow();
 }
 
-// ------------------------------------------------------------------------------------------ test-writer
+// ------------------------------------------------------------------------------------------ main
 
-const TEST_PATHS = [
-  /^server\/test\/.+/,
-  /^reviewer-core\/test\/.+/,
-  /^client\/src\/test\/.+/,
-  /^client\/src\/(.+\/)?[^/]+\.test\.tsx?$/, // colocated client tests: <Name>/<Name>.test.tsx
-  /^mcp-server\/test\/.+/,
-  /^agent-runner\/src\/(.+\/)?[^/]+\.test\.ts$/, // colocated, as in client/
-];
-
-function guardTestWriterFile() {
-  const t = target();
-  const { abs, rel, lc, inside } = t;
-  if (!inside) block(`${tool} outside the project is out of scope — '${abs}'`);
-  denyShared(t);
-  if (lc.startsWith("client/src/vendor/shared/")) block(`'${rel}' is the client copy of the shared contracts — do not touch`);
-  if (!TEST_PATHS.some((re) => re.test(rel))) {
-    block(
-      `test-writer may write only test files: server/test/**, reviewer-core/test/**, client/src/test/**, ` +
-        `client/src/**/*.test.ts(x), mcp-server/test/**, agent-runner/src/**/*.test.ts — refused '${rel}'. Production code, configs and package files are out: report the need instead`,
-    );
-  }
-  return allow();
+function readEvent() {
+  try { return JSON.parse(readFileSync(0, 'utf8')); } catch { return null; }
 }
 
-// ------------------------------------------------------------------------------------------- doc-writer
+const event = readEvent();
+const caller = typeof event?.agent_type === 'string' && event.agent_type.startsWith(PREFIX) ? event.agent_type.slice(PREFIX.length) : '';
 
-const DOC_DENY = /^docs\/(plans|agent-prompts|agent-skills)\//;
-const DOC_PATHS = [/^docs\/.+\.md$/, /^(client|server|reviewer-core|e2e|mcp-server)\/docs\/.+\.md$/];
-
-function guardDocWriterFile() {
-  const { abs, rel, lc, inside } = target();
-  if (!inside) block(`${tool} outside the project is out of scope — '${abs}'`);
-  if (DOC_DENY.test(lc)) {
-    block(`'${rel}' is not doc-writer's: docs/plans/ belongs to the implementation-planner, docs/agent-prompts/ and docs/agent-skills/ mirror DB content — report the needed change instead`);
+if (Object.hasOwn(ROLES, caller)) {
+  try {
+    rules = await import('../scripts/paths.mjs');
+    const role = ROLES[caller];
+    const tool = event.tool_name;
+    const input = event.tool_input ?? {};
+    const kind = FILE_TOOLS.has(tool) ? 'file' : AGENT_TOOLS.has(tool) ? 'agent' : { Bash: 'shell', Skill: 'skill' }[tool];
+    if (typeof tool !== 'string') block('a call without a tool name');
+    if (kind && !role[kind]) block(`${tool} is not available to ${caller}${caller === 'plan-verifier' ? ', which only reads' : ''}`);
+    if (kind === 'file') role.file(target(input, event, tool));
+    else if (kind) role[kind](input);
+  } catch (err) {
+    writeSync(2, `agent-guard[${caller}] BLOCKED: ${String(err?.message ?? err).replace(/\s*[\r\n]+\s*/g, ' ')}\n`);
+    process.exitCode = 2;
   }
-  if (!DOC_PATHS.some((re) => re.test(rel))) {
-    block(`doc-writer may write only Markdown under docs/ and <package>/docs/ — refused '${rel}'`);
-  }
-  return allow();
-}
-
-// ----------------------------------------------------------------------------------------- spec-creator
-
-const SPEC_PATHS = [/^specs\/(.+\/)?[^/]+\.md$/, /^(server|client|reviewer-core|mcp-server)\/specs\/(.+\/)?[^/]+\.md$/];
-// The rules and the template of every spec — people edit them, spec-creator only reads them.
-const SPEC_RULE_FILES = new Set(["readme.md", "template.md"]);
-// Read-only tools of the devdigest MCP server (readOnlyHint: true); run_agent_on_pr starts a paid review.
-const SPEC_MCP_READ = new Set([
-  "mcp__devdigest__list_agents",
-  "mcp__devdigest__get_findings",
-  "mcp__devdigest__get_conventions",
-  "mcp__devdigest__get_blast_radius",
-]);
-
-function guardSpecCreator() {
-  if (FILE_TOOLS.has(tool)) {
-    const t = target();
-    const { abs, rel, lc, inside } = t;
-    if (!inside) block(`${tool} outside the project is out of scope — '${abs}'`);
-    denyShared(t);
-    if (!SPEC_PATHS.some((re) => re.test(rel))) {
-      block(
-        `spec-creator may write only Markdown specs: specs/**/*.md (cross-package) and ` +
-          `<server|client|reviewer-core|mcp-server>/specs/**/*.md — refused '${rel}'. Report the need instead`,
-      );
-    }
-    if (SPEC_RULE_FILES.has(lc.split("/").pop() ?? "")) {
-      block(`'${rel}' holds the spec rules or the template — people edit it; report the needed change instead`);
-    }
-    return allow();
-  }
-  if (tool === "Agent" || tool === "Task") {
-    const type = input.subagent_type ?? "general-purpose (default)";
-    if (type !== "researcher") block(`spec-creator may delegate only to 'researcher' — refused '${type}'`);
-    return allow();
-  }
-  if (tool === "Bash") block(`'Bash' is not available to spec-creator — it reads the system read-only`);
-  if (tool.startsWith("mcp__") && !SPEC_MCP_READ.has(tool)) {
-    block(`'${tool}' is not available to spec-creator — only the read-only devdigest tools (${[...SPEC_MCP_READ].join(", ")})`);
-  }
-  return allow();
-}
-
-// ----------------------------------------------------------------------------------------------- main
-
-switch (role) {
-  case "implementation-planner":
-    guardImplementationPlanner();
-    break;
-  case "implementer":
-    if (FILE_TOOLS.has(tool)) guardImplementerFile();
-    else if (tool === "Bash") guardShellDenylist();
-    else allow();
-    break;
-  case "test-writer":
-    if (FILE_TOOLS.has(tool)) guardTestWriterFile();
-    else if (tool === "Bash") guardShellDenylist();
-    else block(`'${tool}' is not available to test-writer`);
-    break;
-  case "doc-writer":
-    if (FILE_TOOLS.has(tool)) guardDocWriterFile();
-    else block(`'${tool}' is not available to doc-writer — it writes Markdown only`);
-    break;
-  case "spec-creator":
-    guardSpecCreator();
-    break;
-  case "readonly":
-    block(`'${tool}' is not available to a read-only agent`);
-    break;
-  default:
-    block(`unknown role '${role}' — expected implementation-planner, implementer, test-writer, doc-writer, spec-creator or readonly`);
 }
