@@ -185,6 +185,15 @@ describe('more broken examples', () => {
   const hit = (changes, n, message) => assert.ok(check(changes).some((p) => p.check === n && message.test(p.message)));
   it('finds a missing plugin folder', () => hit({ [RULES]: null }, 1, /has no plugins\/rules/));
   it('finds a different manifest name', () => hit({ [RULES]: manifest('other') }, 1, /differs from the catalog entry/));
+  it('finds a plugin that has only a manifest and documents', () => {
+    const empty = Object.fromEntries(Object.keys(BASE).filter((f) => /^plugins\/flow\/(agents|hooks)\//.test(f)).map((f) => [f, null]));
+    const only = (extra = {}, fields = {}) => check({ ...empty, [FLOW]: manifest('flow', fields), ...extra });
+    assert.deepEqual(only().map((p) => [p.check, p.file, p.message]), [[1, FLOW, 'plugin "flow" has no component']]);
+    assert.equal(only({ 'plugins/flow/scripts/run.mjs': 'export {};\n', 'plugins/flow/agents/notes.txt': 'x\n' }).length, 1, 'a script that nothing starts is not a component');
+    assert.deepEqual(only({ 'plugins/flow/agents/reader.md': agent(['name: reader', 'description: Reads.', 'tools: Read']) }), []);
+    assert.deepEqual(only({ 'plugins/flow/commands/go.md': 'Go.\n' }), []);
+    assert.deepEqual(only({}, { mcpServers: { local: { command: 'node' } } }), []);
+  });
   it('finds a dependency cycle', () => hit({ [RULES]: manifest('rules', { dependencies: [{ name: 'flow', version: '^1.0.0' }] }) }, 2, /cycle: rules → flow → rules/));
   it('finds an unknown dependency', () => hit({ [FLOW]: manifest('flow', { dependencies: [{ name: 'nope', version: '^1.0.0' }] }) }, 2, /"nope" is not in the catalog/));
   it('finds a used plugin that is not a dependency', () => hit({ [FLOW]: manifest('flow') }, 6, /not a dependency/));

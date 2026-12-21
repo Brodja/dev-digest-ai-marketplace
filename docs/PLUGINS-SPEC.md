@@ -210,7 +210,7 @@ Licences were read in the authors' repositories on 2026-12-21. `plugins/engineer
 
 | # | Check |
 |---|-------|
-| 1 | Every catalog entry points to an existing folder whose `plugin.json` has the same `name`; every folder in `plugins/` is listed |
+| 1 | Every catalog entry points to an existing folder whose `plugin.json` has the same `name`; every folder in `plugins/` is listed; every plugin has at least one component: an agent, a skill, a command, a hook, a server or an output style |
 | 2 | Every dependency exists in the catalog, its version satisfies the range, and there are no cycles |
 | 3 | Every dependency is really used: at least one scoped reference to it in an agent, skill or script |
 | 4 | Agent frontmatter has only supported fields; `hooks`, `permissionMode`, `mcpServers` and `initialPrompt` are errors |
