@@ -50,4 +50,4 @@ Planned, not here yet: a catalog site with its specification, a cost baseline, r
 
 ## Licence
 
-[MIT](LICENSE). External skills keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). External skills keep their own licences: [THIRD_PARTY_NOTICES.md](plugins/engineering-standards/THIRD_PARTY_NOTICES.md) of `engineering-standards`.

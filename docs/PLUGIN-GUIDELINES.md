@@ -15,7 +15,8 @@ plugins/<name>/
 ├── evals/<case>/                # prompt.md and graders/
 ├── README.md
 ├── CHANGELOG.md
-└── COMPATIBILITY.md
+├── COMPATIBILITY.md
+└── THIRD_PARTY_NOTICES.md       # only with skills of other authors
 ```
 
 A plugin works in a project it has never seen. Do not assume folder names, a package manager or commands: read them from the project, and say so when
@@ -49,7 +50,7 @@ Agents cannot read plugin files silently: the plugin folder is outside the proje
 - Do not put `Bash`, `Write` or `Edit` into `allowed-tools`: it removes the user's confirmation. The exception is one script of the plugin:
   `Bash("${CLAUDE_SKILL_DIR}/scripts/x.sh" *)`.
 - A skill that starts paid or long work sets `disable-model-invocation: true`, so that only a person can start it.
-- Our own skills are listed in `metadata.ownSkills` of the manifest. Every other skill has a notice in `THIRD_PARTY_NOTICES.md`.
+- Our own skills are listed in `metadata.ownSkills` of the manifest. Every other skill has a notice in `THIRD_PARTY_NOTICES.md` of the same plugin.
 
 ## Hooks
 

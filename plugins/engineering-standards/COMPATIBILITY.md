@@ -17,7 +17,7 @@
 | `fastify-best-practices` | Names no Fastify version. Running TypeScript without a build needs Node.js 22.6 or later |
 | `security` | OWASP Top 10:2025 |
 | `frontend-architecture` | React with file-based routing; the last reference file is about the Next.js App Router |
-| `onion-architecture` | No library version. The example configuration follows the rule format of dependency-cruiser 17; running it with the tool is not checked |
+| `onion-architecture` | No library version. The example configuration was checked with dependency-cruiser 17.4.3 on 2026-12-21: no violations on a clean example, and each of its 9 rules fires on its own violation |
 
 The other skills do not name a version. Compare their advice with the version that your project uses.
 

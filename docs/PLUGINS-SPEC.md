@@ -189,7 +189,7 @@ The agents get `Skill` already in the transfer commit, so the optimisation befor
 
 ## 10. External skills: source and licence
 
-Licences were read in the authors' repositories on 2026-12-21. `THIRD_PARTY_NOTICES.md` is added together with the skills and keeps the copyright line of each one.
+Licences were read in the authors' repositories on 2026-12-21. `plugins/engineering-standards/THIRD_PARTY_NOTICES.md` keeps the copyright line of each one. It lies in the plugin folder, not in the root, because only that folder is installed and MIT requires the notice in every copy.
 
 | Skill | Source | Licence | Note |
 |-------|--------|---------|------|
@@ -215,13 +215,13 @@ Licences were read in the authors' repositories on 2026-12-21. `THIRD_PARTY_NOTI
 | 5 | Every name in `tools` and `disallowedTools` is a known tool (an agent whose list resolves to nothing does not start); no `mcp__` tools |
 | 6 | Every entry in `skills:` exists, is scoped when it belongs to another plugin, that plugin is a declared dependency, and the skill can be preloaded |
 | 7 | Every `plugin:component` in the text exists; our agents are never called by a bare name |
-| 8 | `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_SKILL_DIR}` paths, relative links, imports and hook scripts resolve inside the same plugin; no `.claude/skills` or `.claude/agents` paths; no symlinks |
+| 8 | `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_SKILL_DIR}` paths, relative links, imports and hook scripts resolve inside the same plugin; no `.claude/skills` or `.claude/agents` paths, except as the source of a skill in `THIRD_PARTY_NOTICES.md`; no symlinks |
 | 9 | Skill `name` equals its folder; a description of at most 1,024 characters; no `allowed-tools` that grants writes or a shell, except a `Bash(...)` rule for a script of the plugin itself |
 | 10 | `version` is SemVer, is absent from the catalog, and has an entry in `CHANGELOG.md`; README and `COMPATIBILITY.md` exist |
 | 11 | English only: no Cyrillic letters anywhere in the repository |
-| 12 | No DevDigest names or paths in `plugins/`: product name, product packages, package scope, shared-contracts folder. The marketplace name and the repository URL are allowed |
+| 12 | No DevDigest names or paths in `plugins/`: product name, product packages, package scope, shared-contracts folder. The marketplace name and the repository URL are allowed, and so is `THIRD_PARTY_NOTICES.md`, which must name the source of a skill |
 | 13 | No absolute paths (drive letters, also as Git Bash and WSL write them, user home folders, file URLs) and no secrets (key and token patterns, private keys, `.env*` files) |
-| 14 | Every external skill is in `THIRD_PARTY_NOTICES.md` with a source and a licence; no leftovers (`node_modules`, `*-workspace`, `results/`, logs) |
+| 14 | Every external skill is in `THIRD_PARTY_NOTICES.md` of the same plugin with a source, a licence and a copyright line; no such file in the root; no leftovers (`node_modules`, `*-workspace`, `results/`, logs) |
 | 15 | If the tag `{plugin}--v{version}` already exists for the current version, the plugin folder equals the tagged one; otherwise "bump the version" |
 
 ## 12. Live probes
@@ -258,5 +258,5 @@ Also seen: installing `sdd-engineering` from git brought in its three dependenci
 | `next-best-practices` | Not shipped |
 | Four skills of unknown origin (`mermaid-diagram`, `react-best-practices`, `react-testing-library`, `security`) | Shipped with a note: from the DevDigest starter (MIT, Copyright (c) 2026 Ivan Lapa), original source unknown |
 | Spec folder | `docs/specs/`, next to `docs/plans/` |
-| Licence | MIT for our files, copyright holder Brodja; third-party skills in `THIRD_PARTY_NOTICES.md` |
+| Licence | MIT for our files, copyright holder Brodja; third-party skills in `THIRD_PARTY_NOTICES.md` of the plugin that contains them |
 | Fixed eval scenario | The planner refuses a draft spec, and both agents ask questions. The prompt therefore contains the execution mode, the answers and an explicit approval; the main session, not a subagent, sets `Status: approved` |

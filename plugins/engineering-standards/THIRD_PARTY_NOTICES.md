@@ -1,6 +1,7 @@
 # Third-party notices
 
-Skills in this repository that were written by other people. Our own files are covered by [LICENSE](LICENSE).
+Skills in this plugin that were written by other people. Our own files are covered by the
+[licence of the repository](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/LICENSE) (MIT).
 
 The licences were read in the authors' repositories on 2026-12-21. All of them are MIT with the same text, which is printed once at the end; each section
 names the copyright holder it applies to. Our changes to a skill are listed in its section; a skill without the line "Changes" is an unchanged copy.

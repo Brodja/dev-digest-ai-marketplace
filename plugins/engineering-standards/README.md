@@ -21,7 +21,7 @@ Claude loads a skill by itself when the task matches its description. You can al
 | `security` | Security review by the OWASP Top 10; examples use React, Express, MongoDB and JWT | Original source unknown, one change |
 | `mermaid-diagram` | Diagrams in Markdown: flow, sequence, class, ER, state | Original source unknown, one change |
 
-Licences, copyright holders and every change we made to other people's text: [THIRD_PARTY_NOTICES.md](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/THIRD_PARTY_NOTICES.md).
+Licences, copyright holders and every change we made to other people's text: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Install
 
@@ -59,6 +59,5 @@ The detailed files of a skill (`references/`, `rules/`, `layer-map.md` and so on
 
 - The rules are for TypeScript projects. The two architecture skills are useful in other languages, but their examples are in TypeScript.
 - A subagent that preloads a skill gets only its `SKILL.md`, not the detailed files.
-- The example dependency-cruiser configuration was checked against a list of sample imports, not yet with the tool itself.
 
 More: [changelog](CHANGELOG.md), [compatibility](COMPATIBILITY.md).
