@@ -88,7 +88,7 @@ Groups: **R** reusable · **P** project-specific · **O** optional integration �
 | Question | Answer | Basis |
 |----------|--------|-------|
 | Does `skills:` of an agent accept a skill of another plugin (`engineering-standards:zod`)? | Yes, when the agent runs as a subagent. When it runs as the session (`--agent`), nothing is preloaded. A missing skill gives only a debug-log warning | [Documented](https://code.claude.com/docs/en/sub-agents#preload-skills-into-subagents) in general; P1, P2 |
-| How does an agent read such a skill on demand? | With the Skill tool and the scoped name, in both modes, without a permission prompt | P2, P4 |
+| How does an agent read such a skill on demand? | With the Skill tool and the scoped name, in both modes, without a permission prompt. A reference file of it in the plugin cache needs a permission, or the rule `Read(~/.claude/plugins/cache/<marketplace>/**)` | P2, P4 |
 | What is `agent_type` in a hook for a plugin agent? | Always the scoped name, `sdd-engineering:implementer`: as a subagent, with `--agent`, and even when started by the bare name. `agent_id` is present only for subagents | [Documented](https://code.claude.com/docs/en/hooks#subagentstart); P3 |
 | Can a component read files of another plugin? | Not by a relative path: [plugin folders are copied one by one](https://code.claude.com/docs/en/plugins/loading#in-place-and-copied-plugins). Even an agent's own `${CLAUDE_PLUGIN_ROOT}` file and the reference files of a loaded skill are outside the project, so `Read` asks for permission, and is refused when nobody can answer | Documented; P4 |
 
@@ -249,9 +249,31 @@ P1–P5 ran on 2026-12-21 with Claude Code 2.1.333 on Windows, on four stub plug
 | Clean diff | **Pass,** 2 of 2 runs: CLEAN | $0.04, $0.05 |
 | `researcher` on a question about code | **Pass.** Every cited line exists, file hashes unchanged | $0.07 |
 
-P2–P6 are still to be repeated: they need `sdd-engineering`.
+Also seen: installing `sdd-engineering` from git brought in its three dependencies from their tags (`1.0.0-<commit>`) with no errors.
 
-Also seen: installing `sdd-engineering` from git brought in its three dependencies from their tags (`1.0.0-<commit>`) with no errors. Not verified: the optional allow rule for the plugin cache, `Read(~/.claude/plugins/cache/dev-digest-ai-marketplace/**)`.
+**P2–P5 on the real plugins and the whole workflow** (2026-12-21, same version, the four plugins installed from a git copy of the marketplace into a new NestJS
+project with npm, Jest and one test; agents on the models of their frontmatter, main sessions of the probes on `haiku`, of `run-plan` on `sonnet`; sessions
+without a terminal, `claude -p`):
+
+| Check | Result | Cost · time |
+|-------|--------|-------------|
+| P2: `--agent sdd-engineering:implementation-planner` | **Fail, then pass.** The first run went to Step 0 without loading its skills: 0 of 171 longer lines of three of them in the transcript. After the step was made "your first tool calls": nine `Skill` calls before the first `Read`, all 171 lines there; `react-testing-library`, which is not on its list, 0 | $0.21 · 17 s; $0.43 · 28 s |
+| P3: `agent_type` and the guard | **Pass.** The logging hook got `sdd-engineering:implementer` with `agent_id` for a subagent, `sdd-engineering:spec-creator` without it for `--agent`, nothing for the main session. `git stash` of the implementer blocked, of `general-purpose` run | $0.06 · 9 s |
+| P4: reading a reference file in the plugin cache | **Pass with the rule.** `Skill` loads in both runs; `Read` of a file of `engineering-standards:zod` refused without a rule, allowed with `Read(~/.claude/plugins/cache/dev-digest-ai-marketplace/**)` | $0.07 + $0.07 · 9 s each |
+| P5: `Agent(research-tools:researcher)` and the guard of spec-creator | **Pass.** `notes/x.md`, `docs/specs/README.md` and `Explore` blocked by the guard; the researcher ran and answered from one Grep | $0.25 · 31 s |
+| The workflow: spec-creator → "approved" → planner → "approved" → `/sdd-engineering:run-plan` → `/sdd-engineering:workflow-retro` | **Pass after two fixes.** Spec with 3 AC, 1 NFR, 2 C, 1 U; plan with 2 tasks; run COMPLETE (manual pending), PASS 5 · MANUAL 2, 13 tests, bite check red then green, reviewer CLEAN; one ledger row | $3.72 for all attempts; last run 130 s, $0.47 |
+| A request outside the workflow ("explain this file" twice, "run the tests") | **Pass.** No `Agent` or `Skill` call; only Glob, Read and Bash | $0.13 · 7 s each |
+
+What broke and was fixed, each repeated alone:
+
+- Without a terminal there is no `AskUserQuestion`, so the planner took itself for a subagent and refused to set the approval the user gave. The two modes now
+  depend on who talks to the agent, the user or another agent.
+- Commands with `cd <root> &&` or a shell variable were refused or failed, so implementer and test-writer ran no checks of their own. Commands are now written
+  whole, from the working directory.
+- test-writer wrote a test with a heredoc, which the guard cannot check, and after that one refusal ran nothing. Test files now change only through Write and
+  Edit, and a refused command is refused alone.
+
+P6 is not run: evals are not part of this step.
 
 ## 13. Decisions
 

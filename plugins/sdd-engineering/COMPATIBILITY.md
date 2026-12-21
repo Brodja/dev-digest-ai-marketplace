@@ -2,12 +2,53 @@
 
 | Requirement | Value |
 |-------------|-------|
-| Claude Code | Checked with 2.1.333. The minimum version is not established yet |
-| Node.js | 20 or later, for the hook and the scripts. Checked with 20.19 and 24.19 |
+| Claude Code | Checked with 2.1.333. The minimum version is not established; see below what the documentation states |
+| Node.js | 20 or later, for the hook and the scripts. The scripts are checked with 20.19 and 24.19, the live run with 24.19 |
 | git | Required by the scripts. Checked with 2.52 |
 | bash | For `append-insight.sh`; on Windows the one of Git for Windows |
 | Operating system | Checked on Windows 11. The tests also run on Linux in CI. macOS is not checked |
-| Package managers | npm, yarn and pnpm by lockfile. Checked with a real pnpm 10.33; npm and yarn only with stand-ins |
-| Test runners | Vitest and Jest failure by failure, others by exit code. Checked with a real Vitest 4.1; Jest only with a stand-in |
-| Type check | Checked with a real TypeScript 7.0 |
-| Dependencies | `engineering-standards` and `research-tools`, both ^1.0.0; `architecture-review` ^1.0.0 comes with the agents |
+| Package managers | npm, yarn and pnpm by lockfile. Checked with a real pnpm 10.33 and npm 11.17; yarn only with a stand-in |
+| Test runners | Vitest and Jest failure by failure, others by exit code. Checked with a real Vitest 4.1 and Jest 29 |
+| Type check | Checked with a real TypeScript 7.0 and 5.5 |
+| Dependencies | `engineering-standards`, `research-tools` and `architecture-review`, all ^1.0.0 |
+
+## What was checked on 2.1.333
+
+On 2026-12-21, with the four plugins installed from a git copy of this marketplace into a small NestJS project (npm, Jest, one test), the agents on the models
+of their frontmatter:
+
+| Check | Result |
+|-------|--------|
+| Installing `sdd-engineering` | Its three dependencies came with it |
+| `--agent sdd-engineering:implementation-planner` | It loaded its nine skills with the Skill tool before anything else; nothing is preloaded in this mode |
+| `agent_type` in the hook | `sdd-engineering:<name>` for our agents, as a subagent and with `--agent`; none in the main session |
+| The guard | Blocked `git stash` of `implementer`, three calls of `spec-creator` (a file outside `docs/specs/`, `docs/specs/README.md`, the `Explore` agent); let `general-purpose` and `research-tools:researcher` through |
+| A subagent reads a reference file of a skill in the plugin cache | Refused without a rule; allowed with `Read(~/.claude/plugins/cache/dev-digest-ai-marketplace/**)` |
+| The whole workflow | spec-creator → approval → implementation-planner → approval → `/sdd-engineering:run-plan` → `/sdd-engineering:workflow-retro`, in sessions without a terminal (`claude -p`) |
+| A request that is not about a feature ("explain this file", "run the tests") | No agent and no skill of this plugin started |
+
+Not checked: macOS and Linux with real agents, yarn, a workspace with several packages in a live run, multi-agent mode with real agents, integration tests,
+`claude --plugin-dir` instead of an installation, evals.
+
+## Versions in the documentation
+
+The documentation of Claude Code states a minimum version for these features that the plugin uses:
+
+| Feature | Version | Source |
+|---------|---------|--------|
+| Dependencies installed automatically during an update | 2.1.319 | [Dependencies](https://code.claude.com/docs/en/plugins/dependencies) |
+| `--plugin-dir` with a folder that holds several plugins | 2.1.265 | [Dependencies](https://code.claude.com/docs/en/plugins/dependencies) |
+| `claude plugin eval`, for the evals of a later version | 2.1.269 | [Plugin evals](https://code.claude.com/docs/en/plugin-evals) |
+
+For the rest (version ranges in `dependencies`, the exec form of a hook, `agent_type` in hook input, `skills:` and `Agent(<name>)` in an agent, the path variables,
+`disable-model-invocation`, `claude plugin list --json`) no page gives a version. No feature that the plugin uses is documented as needing a version newer than
+2.1.333; the changelog between 2.1.334 and 2.1.344 was not read in full.
+
+## Known limits
+
+- A session started with `--agent` gets no preloaded skills. `spec-creator` and `implementation-planner` load theirs with the Skill tool, which costs the same text
+  once more in that session.
+- Without the `Read` rule above, every read of a reference file of a skill asks for permission. In `run-plan` the reference files are copied into
+  `.run-plan/<NNN>/refs/` instead; this needs an installed plugin, not `--plugin-dir`.
+- If `node` cannot be started, the guard is off without a message.
+- The journals that `workflow-retro deep` reads are internal files of Claude Code: a new version may change them, and the retro then shows less.
