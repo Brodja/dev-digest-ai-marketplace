@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "engineering-standards",
+  "version": "1.0.0",
+  "description": "Shared engineering skills: architecture layers, Fastify, Drizzle, PostgreSQL, Zod, React, testing, security and Mermaid diagrams.",
+  "author": {
+    "name": "Brodja",
+    "url": "https://github.com/Brodja"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/Brodja/dev-digest-ai-marketplace/tree/main/plugins/engineering-standards",
+  "repository": "https://github.com/Brodja/dev-digest-ai-marketplace",
+  "keywords": [
+    "skills",
+    "architecture",
+    "typescript",
+    "fastify",
+    "react",
+    "testing"
+  ]
+}

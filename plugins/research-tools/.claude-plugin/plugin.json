@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "research-tools",
+  "version": "1.0.0",
+  "description": "A read-only research agent that answers one question about the repository or the web, with evidence.",
+  "author": {
+    "name": "Brodja",
+    "url": "https://github.com/Brodja"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/Brodja/dev-digest-ai-marketplace/tree/main/plugins/research-tools",
+  "repository": "https://github.com/Brodja/dev-digest-ai-marketplace",
+  "keywords": [
+    "research",
+    "read-only",
+    "agent"
+  ]
+}
