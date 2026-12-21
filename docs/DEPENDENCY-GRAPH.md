@@ -16,8 +16,8 @@ flowchart LR
 
 | Dependency | Real use |
 |------------|----------|
-| sdd-engineering → engineering-standards | Preloaded by spec-creator, implementation-planner, implementer and test-writer; other skills on demand through the Skill tool |
-| sdd-engineering → research-tools | spec-creator and implementation-planner start `research-tools:researcher` |
+| sdd-engineering → engineering-standards | Preloaded by spec-creator, implementation-planner, implementer and test-writer; other skills on demand through the Skill tool. `scope.mjs` names the skills for a changed file, and `run-plan` copies their reference files |
+| sdd-engineering → research-tools | spec-creator and implementation-planner start `research-tools:researcher`; the guard hook lets them start no other agent |
 | sdd-engineering → architecture-review | `run-plan` starts `architecture-review:architecture-reviewer` after the tests and in fix rounds |
 | architecture-review → engineering-standards | architecture-reviewer preloads `onion-architecture` and `frontend-architecture` |
 

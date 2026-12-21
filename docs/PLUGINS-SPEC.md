@@ -96,7 +96,7 @@ Groups: **R** reusable · **P** project-specific · **O** optional integration �
 - `spec-creator`, `implementation-planner`, `implementer` and `test-writer` get the `Skill` tool. The guard hook allows them only `engineering-standards:*` and `sdd-engineering:engineering-insights`. Copies, symlinks and cache paths were rejected: a second copy, or a path with a version.
 - `skills:` stays in the frontmatter. `spec-creator` and `implementation-planner`, which usually run with `--agent`, start with the step "load the listed skills with the Skill tool unless their text is already in your context".
 - Text that one agent always needs goes into its prompt instead of a separate file: the severity scale, the spec template, the routing table.
-- Reference files of skills: `run-plan` preflight finds the plugin folders with `claude plugin list --json` (`installPath`) and copies the files needed by the plan into `.run-plan/<NNN>/refs/`; with `--plugin-dir` this step is skipped. Outside `run-plan` the agent works from `SKILL.md`, and the user may approve a read. READMEs show an optional allow rule.
+- Reference files of skills: `run-plan` preflight finds the plugin folders with `claude plugin list --json` (`installPath`) and copies the files of the skills that the tasks name, and of those that implementer and test-writer preload, into `.run-plan/<NNN>/refs/`; with `--plugin-dir`, or without the `claude` command, this step is skipped with a message. Outside `run-plan` the agent works from `SKILL.md`, and the user may approve a read. READMEs show an optional allow rule.
 - `architecture-reviewer`, `plan-verifier` and `researcher` stay without `Skill`; the reviewer always runs as a subagent, where preloading works.
 
 ## 5. Hidden links
@@ -162,12 +162,14 @@ The agents get `Skill` already in the transfer commit, so the optimisation befor
 | Run state and reports | `.run-plan/<NNN>/`: state, slices, logs, `summary.md`; ignores itself in git. Agent reports go to the chat |
 | Retro, insights | One row in `docs/retros/ledger.md`. Insights are appended only where an `INSIGHTS.md` exists; otherwise they are listed in the summary |
 | Project rules | `CLAUDE.md`, `AGENTS.md`, `README.md`, architecture docs, ADRs. None found → say so and use the general skills; layer findings are then at most WARNING |
-| Where commands come from | 1. §9 of the plan, which the planner fills from the project's instructions. 2. Scripts in the nearest `package.json`, package manager by lockfile. 3. Nothing → `NOT FOUND`. Commands are never invented and dependencies never installed |
+| Where commands come from | 1. §9 of the plan, which the planner fills from the project's instructions: a script it names (`test:unit`) is the check of its kind in the whole run. 2. Scripts in the nearest `package.json`, then in the root of the workspace; package manager by lockfile. 3. Nothing → `NOT FOUND`. Commands are never invented and dependencies never installed |
+| Which commands of §9 run | A plan is text, so only an allowlist runs, without shell operators: scripts of `package.json`, known test runners and `tsc --noEmit` from `node_modules`, read-only git. Scripts that start a server, publish or change data, and everything else, are `NOT RUN` with the reason. A dependency-cruiser command is a script of `package.json`, or the gate below |
 | Type check | A `typecheck`-like script, else the local TypeScript with `--noEmit`, else `NOT FOUND` |
 | Test runner | Vitest or Jest: compared failure by failure. Any other: exit code only, and the report says so |
 | No tests | Runner but no test files: the baseline says "no tests", not "failed" (Jest exits with an error here), and preflight asks: let test-writer add the first ones, run with `tests=off`, or stop. No runner: test-writer returns `BLOCKED`. No test evidence at the end: the result is `INCOMPLETE — no automated tests`, never `COMPLETE` |
 | A script points to a missing file | Marked `BROKEN` in the baseline; it is neither a new failure nor evidence |
-| Lint or format changes files | A script with `--fix`, `--write` or `--apply` is not run: `NOT RUN — would modify files`, with the read-only variant offered. Safety net: file hashes before and after every check; a check that changed files is `FAIL` and lists them |
+| Lint and format | Compared by exit code only, in the baseline and in the full run. When one failed in the baseline, a new problem cannot be told from an old one, and the report says so |
+| Lint or format changes files | A script with `--fix`, `--write` or `--apply` is not run: `NOT RUN — would modify files`, with the read-only variant offered. Safety net: file hashes before and after every check; a check that changed files is `FAIL` and lists them. Caches of tools, files that git ignores and files of agents working in parallel do not count |
 | Dependency gate | Runs only with the project's own dependency-cruiser config; otherwise "not configured" |
 | Base branch | The remote's default branch, then `main`, then `master` |
 | Not a git repository, or no commits | Preflight stops with `BLOCKED` and the reason |
