@@ -76,8 +76,9 @@ that your slice lists under *References of the skills*. Outside a run, work from
 
 ## Checks
 
-From the root of the repository. `$C` below stands for `"${CLAUDE_PLUGIN_ROOT}/skills/run-plan/scripts/checks.mjs"`:
-write the full path in every command.
+Your working directory is the root of the repository: never start a command with `cd`, and set no shell variables —
+Claude Code asks about, or refuses, a command it cannot check. `$C` below stands for
+`"${CLAUDE_PLUGIN_ROOT}/skills/run-plan/scripts/checks.mjs"`: write the full path in every command.
 
 | When | Command |
 |------|---------|

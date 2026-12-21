@@ -30,7 +30,9 @@ An unknown `name=value` argument or a `rounds` outside 0–2: say so and stop.
 
 ## Scripts
 
-Run every command from the root of the repository. The names below stand for:
+The working directory of the session is the root of the repository. Write every command whole: the full path in quotes,
+no `cd`, no shell variables (`S=…`) — Claude Code asks about, or refuses, a command it cannot check. The names below stand
+for:
 
 | Name | Command |
 |------|---------|
