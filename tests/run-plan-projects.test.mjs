@@ -80,6 +80,16 @@ describe('A: one NestJS package on Jest without tests', side, () => {
     assert.equal(fs.existsSync(calls), false, 'the package manager was not called at all');
   });
 
+  test('the plan decides which script is the test: baseline and full run test:unit, not the test that needs a database', async () => {
+    const scripts = { test: 'node needs-a-database.js', 'test:unit': 'jest' };
+    const p = nest({ s9: ['- `npm run test:unit`'] }, { 'package.json': { name: 'order-api', version: '1.0.0', scripts }, 'needs-a-database.js': 'process.exit(1);\n', 'src/a.spec.ts': '// pass: sums\n' });
+    const b = await checks(p, 'baseline');
+    assert.match(b.stdout, /^\. +test +exit 0 · 1 file · 1 passed/m, b.all);
+    const f = await checks(p, 'full');
+    assert.equal(f.status, 0, f.all);
+    assert.doesNotMatch(f.stdout, /§9 check/);
+  });
+
   test('a script that breaks during the run is a failure; one that was broken before it is not', async () => {
     const p = nest({ s9: ['- `npm run test:e2e`'] }, { 'test/jest-e2e.json': '{}\n' });
     await checks(p, 'baseline');

@@ -19,6 +19,11 @@ const SCRIPT_NAMES = {
   format: ['format:check', 'check:format', 'format-check', 'fmt:check', 'prettier:check', 'check:prettier', 'prettier', 'format', 'fmt'],
   test: ['test', 'test:unit', 'unit', 'test:ci', 'tests'],
 };
+/** Scripts of one kind in a package. `prefer` holds the scripts a plan names in §9: they come before the usual ones. */
+function scriptsOf(pkg, kind) {
+  const all = SCRIPT_NAMES[kind].filter((n) => pkg.scripts[n] !== undefined && !/no test specified/i.test(pkg.scripts[n]));
+  return { all, named: all.filter((n) => pkg.prefer?.includes(n)) };
+}
 const CHECK_LIKE = /test|spec|e2e|lint|type|check|format|fmt|prettier|verify/i;
 
 const LOCKFILES = [['pnpm', 'pnpm-lock.yaml'], ['yarn', 'yarn.lock'], ['bun', 'bun.lock'], ['bun', 'bun.lockb'], ['npm', 'package-lock.json'], ['npm', 'npm-shrinkwrap.json']];
@@ -395,7 +400,8 @@ function runnerIn({ tokens }) {
 function testCheck(project, pkg) {
   const kind = 'test';
   const count = testFilesOf(project, pkg).length;
-  const script = SCRIPT_NAMES.test.find((n) => pkg.scripts[n] !== undefined && !/no test specified/i.test(pkg.scripts[n]));
+  const { all, named } = scriptsOf(pkg, kind);
+  const script = named[0] ?? all[0];
   const known = (call) => {
     const bin = binOf(project, pkg.dir, call.runner);
     if (!bin) return project.pnp && script ? null : { ...setup(kind, call.runner), runner: call.runner, script, testFiles: count };
@@ -438,7 +444,8 @@ export function checkOf(project, pkg, kind) {
 function resolveCheck(project, pkg, kind) {
   if (!pkg.manifest) return kind === 'format' ? null : problem(kind, 'NOT FOUND', 'no package.json', kind === 'test' ? { runner: null, testFiles: 0 } : {});
   if (kind === 'test') return testCheck(project, pkg);
-  const found = SCRIPT_NAMES[kind].filter((n) => pkg.scripts[n] !== undefined).map((n) => scriptCheck(project, pkg, kind, n));
+  const { all, named } = scriptsOf(pkg, kind);
+  const found = [...named, ...all].map((n) => scriptCheck(project, pkg, kind, n));
   const chosen = found.find((c) => c.state === 'ok') ?? found[0];
   if (chosen) return chosen;
   if (kind === 'typecheck') return localTypecheck(project, pkg);

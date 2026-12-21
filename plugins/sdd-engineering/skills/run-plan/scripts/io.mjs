@@ -49,6 +49,7 @@ export function loadPlan(planArg) {
   if (!fs.existsSync(planAbs)) return null;
   const planPath = rel(planAbs);
   const plan = parsePlan(fs.readFileSync(planAbs, 'utf8'), planPath, PROJECT());
+  project = plan.project; // §9 may choose the scripts of the checks
   const specPath = specCandidates(planPath, plan.specLink).find((p) => fs.existsSync(path.join(ROOT(), p))) ?? null;
   const spec = specPath ? parseSpec(fs.readFileSync(path.join(ROOT(), specPath), 'utf8')) : null;
   return { plan, planPath, spec, specPath };

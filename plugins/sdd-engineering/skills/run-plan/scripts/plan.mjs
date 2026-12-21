@@ -2,9 +2,9 @@
 // the files. `project` is what scripts/project.mjs found out about the repository; without it a plan has no packages.
 // The plan format is defined by the implementation-planner agent, the spec format by the spec-creator agent.
 import path from 'node:path';
-import { dependentsOf, findPackages, packageAt, providerOf, checkOf, describeCheck, testFilesOf, KINDS } from '../../../scripts/project.mjs';
+import { dependentsOf, findPackages, packageAt, parsePm, providerOf, checkOf, describeCheck, testFilesOf, KINDS } from '../../../scripts/project.mjs';
 import { globToRegExp, isDoc, isInsightsLog, isMigration, isTestPath, normPath, TEST_PATHS_TEXT } from '../../../scripts/paths.mjs';
-import { readCommand } from './commands.mjs';
+import { readCommand, splitCommand } from './commands.mjs';
 
 export { normPath };
 const NO_PROJECT = { root: '.', workspaces: false, pnp: false, files: [], packages: [{ dir: '.', manifest: null, name: null, scripts: {}, pm: 'npm', deps: new Set() }] };
@@ -322,6 +322,20 @@ const isCommand = (cmd) => {
   return KNOWN_EXE.has(exe) || /^\.\/\S+\.(?:sh|ps1)$/.test(exe); // not a file name, a flag, `checks.mjs …`
 };
 
+/**
+ * The project as this plan sees it: when §9 names `test:unit`, that script is the test of the package in every check of
+ * the run, not the usual `test`.
+ */
+function preferNamedScripts(project, s9Lines) {
+  const named = new Map();
+  for (const { cmd } of s9Entries(s9Lines).filter((e) => !e.hand).flatMap((e) => commandsIn(e.text))) {
+    const argv = splitCommand(cmd);
+    const pm = argv?.length ? parsePm(project, argv) : null;
+    if (pm?.script && !pm.args.length) for (const p of pm.pkgs) named.set(p.dir, [...(named.get(p.dir) ?? []), pm.script]);
+  }
+  return { ...project, packages: project.packages.map((p) => ({ ...p, prefer: named.get(p.dir) ?? [] })) };
+}
+
 /** The checks of packages that §9 names: what a full run makes anyway. Their packages are checked even when no task owns them. */
 export function s9Suites(s9Lines, project = NO_PROJECT) {
   const out = new Map();
@@ -411,7 +425,7 @@ export function expandAlias(entry, aliases) {
 }
 
 /** Parse a development plan. */
-export function parsePlan(text, planPath = '', project = NO_PROJECT) {
+export function parsePlan(text, planPath = '', found = NO_PROJECT) {
   const lines = splitLines(text);
   const head = lines.slice(0, 8).join('\n');
   const heading = lines.find((l) => l.startsWith('# '))?.slice(2).trim() ?? '';
@@ -425,6 +439,7 @@ export function parsePlan(text, planPath = '', project = NO_PROJECT) {
   const aliases = pathAliases(sec(4));
   const tasks = parseTasks(sec(8));
   for (const t of tasks) t.owns = t.owns.map((o) => expandAlias(o, aliases));
+  const project = preferNamedScripts(found, sec(9));
   const checks = extraChecks(sec(9), handoff, project);
   return {
     project,

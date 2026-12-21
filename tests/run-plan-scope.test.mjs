@@ -59,6 +59,15 @@ describe('§9 checks besides the suites', () => {
     const p = withS9('- `pnpm -r test`');
     assert.deepEqual(p.s9.suites.filter((s) => s.kind === 'test').map((s) => s.pkg), ['apps/api', 'apps/web', 'libs/pricing', 'tools/worker']);
   });
+  test('the script that §9 names is the check of its kind, before the usual one; both named: the usual one stays', () => {
+    const ws = workspace();
+    const two = { ...ws, packages: ws.packages.map((p) => (p.dir === 'apps/web' ? { ...p, scripts: { ...p.scripts, 'test:unit': 'vitest run src' } } : p)) };
+    const of = (line) => parsePlan(`## 9. Verification\n- ${line}\n`, PLAN_REL, two).s9;
+    const unit = of('`pnpm -C apps/web test:unit`');
+    assert.deepEqual([unit.suites, unit.checks], [[{ cmd: 'pnpm -C apps/web test:unit', pkg: 'apps/web', kind: 'test', ids: [] }], []]);
+    const both = of('`pnpm -C apps/web test:unit` · `pnpm -C apps/web test`');
+    assert.deepEqual([both.suites.map((s) => s.cmd), both.checks.map((c) => c.cmd)], [['pnpm -C apps/web test'], ['pnpm -C apps/web test:unit']]);
+  });
   test('a suite that --packages leaves out is NOT RUN with the reason', () => {
     const { suites } = withS9('- NFR-1: `pnpm -C tools/worker test`').s9;
     assert.deepEqual(uncoveredSuites(suites, ['apps/api', 'apps/web', 'tools/worker']), []);
