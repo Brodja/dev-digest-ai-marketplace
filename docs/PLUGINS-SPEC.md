@@ -132,7 +132,7 @@ Files a component reads or runs outside its own folder.
 | `researcher` (sonnet) | Read, Glob, Grep, WebSearch, WebFetch; writes, Bash, Skill disallowed | Same | — (no hook) | The tool list is enough |
 | `architecture-reviewer` (sonnet) | Read, Glob, Grep; the rest disallowed + read-only hook | Same tools | — (no hook) | The tool list is enough |
 | `plan-verifier` (sonnet) | Read, Glob, Grep; the rest disallowed + read-only hook | Same tools | Nothing | Every routed tool, as a second check |
-| `spec-creator` (opus) | Read, Glob, Grep, Write, Edit, Agent(researcher), AskUserQuestion, ToolSearch, 4 MCP tools | − ToolSearch, − MCP, + Skill; Agent(research-tools:researcher) | `docs/specs/**/*.md` except the template | Bash, every other agent |
+| `spec-creator` (opus) | Read, Glob, Grep, Write, Edit, Agent(researcher), AskUserQuestion, ToolSearch, 4 MCP tools | − ToolSearch, − MCP, + Skill; Agent(research-tools:researcher) | `docs/specs/**/*.md` except `TEMPLATE.md` and `README.md` | Bash, every other agent |
 | `implementation-planner` (opus) | Read, Glob, Grep, Write, Edit, Agent(researcher), AskUserQuestion | + Skill; Agent(research-tools:researcher) | `docs/plans/**/*.md` | Bash, every other agent |
 | `implementer` (sonnet) | Read, Glob, Grep, Edit, Write, Bash | + Skill | Project files | Lockfiles, `.env*`, migrations tracked in git, `.claude/`, specs, plans, generated output; git commands that change history or the branch; `docker compose down -v` |
 | `test-writer` (sonnet) | Read, Glob, Grep, Write, Edit, Bash | + Skill | `*.test.*`, `*.spec.*`, files in `test/`, `tests/`, `__tests__/` | Production code and everything blocked for the implementer |

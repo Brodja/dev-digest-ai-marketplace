@@ -127,8 +127,12 @@ describe('an error: ours fail closed, others never notice', { concurrency: 8 }, 
 
 // ------------------------------------------------------------------------------------------ files
 
+table("spec-creator: leaves the folder's README alone, in any letter case and at any depth", rows('spec-creator', 2, [
+  write('docs/specs/README.md'), edit(abs('docs/specs/README.md')), write('docs/specs/readme.md'), write('docs/specs/archive/README.md'),
+], /people edit it/));
+
 table('spec-creator: writes only docs/specs/**/*.md', [
-  ...rows('spec-creator', 0, [write('docs/specs/2026-12-03-loyalty-card.md'), edit(abs('docs/specs/2026-12-03-loyalty-card.md')), write('docs/specs/archive/2026-12-03-x.md'), write('docs/specs/README.md')]),
+  ...rows('spec-creator', 0, [write('docs/specs/2026-12-03-loyalty-card.md'), edit(abs('docs/specs/2026-12-03-loyalty-card.md')), write('docs/specs/archive/2026-12-03-x.md'), write('docs/specs/2026-12-03-readme.md')]),
   ...rows('spec-creator', 2, [
     write('docs/specs/2026-12-03-x.txt'), write('docs/plans/006-x.md'), write('docs/x.md'), write('specs/2026-12-03-x.md'), write('apps/oven/docs/specs/x.md'),
     write('apps/oven/src/specs/x.md'), edit('.claude/agents/spec-creator.md'), write('docs/specs/../../apps/oven/src/x.md'), write('DOCS/Specs/2026-12-03-x.md'),

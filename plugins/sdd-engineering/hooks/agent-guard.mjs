@@ -6,7 +6,7 @@
 //   exactly `sdd-engineering:<role>`, a role below → the rules of that role; a violation is exit 2 with the reason
 //   an error after the caller is known to be ours → exit 2: our agents fail closed
 //
-//   spec-creator            writes docs/specs/**/*.md except the template; starts only research-tools:researcher; no shell
+//   spec-creator            writes docs/specs/**/*.md except TEMPLATE.md and README.md; starts only research-tools:researcher; no shell
 //   implementation-planner  writes docs/plans/**/*.md; starts only research-tools:researcher; no shell
 //   implementer             writes project files except lockfiles, .env*, migrations tracked in git, .claude/, specs, plans
 //                           and generated output; shell without git commands that change history or the branch
@@ -116,6 +116,7 @@ function specFile(t) {
   denyTouched(t);
   if (!/^docs\/specs\/(.+\/)?[^/]+\.md$/.test(t.rel)) block(`'${t.rel}' — spec-creator writes only docs/specs/**/*.md; report any other change`);
   if (t.lc.endsWith('/template.md')) block(`'${t.rel}' is the spec template of the project — people edit it; report the change it needs`);
+  if (t.lc.endsWith('/readme.md')) block(`'${t.rel}' describes the specs of the project — people edit it; report the change it needs`);
 }
 
 function planFile(t) {
