@@ -65,6 +65,11 @@ names the copyright holder it applies to. Our changes to a skill are listed in i
 
 If you are the author of one of the last four skills, please open an issue: we will correct the notice or remove the skill.
 
+## Our own skills with an earlier origin
+
+`onion-architecture` and `frontend-architecture` are ours. Their first versions came from the course branches of the DevDigest starter
+(https://github.com/ai-agentic-engineering-neo/dev-digest, MIT, Copyright (c) 2026 Ivan Lapa) and have been rewritten since.
+
 ## The MIT licence
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
