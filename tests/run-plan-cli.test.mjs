@@ -177,8 +177,10 @@ describe('reference files of the skills', side, () => {
 
   test('installed plugins: the files of the skills the plan names, without SKILL.md, and the slice points to them', async () => {
     const { p, line, state } = await refs(claude([entry('sdd-engineering@shop-market', PLUGIN), entry('engineering-standards@shop-market', standards()), entry('engineering-standards@old', tempDir(), false)]));
-    assert.equal(line, '2 skills copied to .run-plan/001/refs/ · not installed: engineering-standards:none-such');
-    assert.deepEqual(state, { skills: { 'engineering-standards:onion-architecture': 1, 'engineering-standards:zod': 1 }, missing: ['engineering-standards:none-such'], skipped: null });
+    // two of the missing ones are preloaded by implementer and test-writer: the list comes from the agent files
+    assert.equal(line, '2 skills copied to .run-plan/001/refs/ · not installed: engineering-standards:fastify-best-practices, engineering-standards:frontend-architecture, engineering-standards:none-such');
+    assert.equal(p.exists('.run-plan/001/refs/sdd-engineering'), false);
+    assert.deepEqual(state, { skills: { 'engineering-standards:onion-architecture': 1, 'engineering-standards:zod': 1 }, missing: ['fastify-best-practices', 'frontend-architecture', 'none-such'].map((n) => `engineering-standards:${n}`), skipped: null });
     assert.equal(p.read('.run-plan/001/refs/engineering-standards/zod/references/objects.md'), '# Objects\n');
     assert.equal(p.exists('.run-plan/001/refs/engineering-standards/zod/SKILL.md'), false);
     assert.equal(p.exists('.run-plan/001/refs/engineering-standards/security'), false);

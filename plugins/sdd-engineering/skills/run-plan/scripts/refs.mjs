@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const STANDARDS = 'engineering-standards'; // where a skill without a plugin name comes from
+const OWN = 'sdd-engineering:'; // our own skills hold scripts, not references: they run from the plugin folder
 const MAX_FILE = 512 * 1024;
 
 const real = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
@@ -24,7 +25,7 @@ function preloaded(agent) {
 /** Full names of the skills of a run: those the tasks name and those implementer and test-writer preload. */
 export function wantedSkills(plan) {
   const names = [...plan.tasks.flatMap((t) => t.skills ?? []), ...preloaded('implementer'), ...preloaded('test-writer')];
-  return [...new Set(names.filter((n) => /^(?:[a-z0-9][a-z0-9-]*:)?[a-z0-9][a-z0-9-]*$/.test(n)).map((n) => (n.includes(':') ? n : `${STANDARDS}:${n}`)))].sort();
+  return [...new Set(names.filter((n) => /^(?:[a-z0-9][a-z0-9-]*:)?[a-z0-9][a-z0-9-]*$/.test(n)).map((n) => (n.includes(':') ? n : `${STANDARDS}:${n}`)).filter((n) => !n.startsWith(OWN)))].sort();
 }
 
 /** `claude plugin list --json` → [{ name, marketplace, path }] of the enabled plugins, or { error }. */

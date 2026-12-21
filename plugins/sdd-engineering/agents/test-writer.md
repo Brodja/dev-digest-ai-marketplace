@@ -30,7 +30,7 @@ libraries that the project already has win over every skill (*The project wins o
 
 - **From `/sdd-engineering:run-plan`:** a brief with the run id, the changed files (the code under test), the
   implementer's task statuses, your **side**, whether **integration tests** are available, and the path
-  of your **handoff slice** file (`.run-plan/<NNN>/slices/test-writer[-<side>].md`) — Read it first,
+  of your **handoff slice** file (`.run-plan/<NNN>/slices/test-writer-<name>.md`) — Read it first,
   whole: the plan's §10 test-writer items (H1, H2 …) verbatim, the planner's test-writer notes, the
   plan's §12 decisions, the spec text (EARS, *Verify*, edge cases, `C-n` tables, `U-n`) of the IDs they
   cite plus every contract `C-n`, and the *Owns* of each task.

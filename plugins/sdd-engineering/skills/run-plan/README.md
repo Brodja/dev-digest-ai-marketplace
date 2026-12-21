@@ -123,7 +123,7 @@ A task in §8, exactly as the scripts read it:
 | Path | Written by | Holds |
 |------|------------|-------|
 | `state.json` | `preflight` | See below |
-| `refs/<plugin>/<skill>/` | `preflight` | Reference files of the skills that the tasks name and that implementer and test-writer preload, without `SKILL.md`. Slices list the folders |
+| `refs/<plugin>/<skill>/` | `preflight` | Reference files of the skills that the tasks name and that implementer and test-writer preload, without `SKILL.md` and without the skills of this plugin. Slices list the folders |
 | `slices/<agent>.md` | `slice --agent` | The part of the plan and the spec for one agent |
 | `baseline.json` | `checks baseline` | `packages.<folder>.<kind>`: `{ state, exit, summary, keys }`, where `keys` are the OLD failures; `broken`: `[{ pkg, script, file }]`; `createdAt`, `sha`, `it` |
 | `logs/` | `checks` | `<time>-<package>-<kind>.log`, and `.json` for the report of Vitest or Jest; `<time>-check-<n>.log` for §9 |
