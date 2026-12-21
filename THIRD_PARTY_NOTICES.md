@@ -10,6 +10,7 @@ names the copyright holder it applies to. Our changes to a skill are listed in i
 - Source: https://github.com/giuseppe-trisciuoglio/developer-kit (`plugins/developer-kit-typescript/skills/drizzle-orm-patterns`)
 - Licence: MIT
 - Copyright: Copyright (c) 2025 Giuseppe Trisciuoglio
+- Changes: removed `allowed-tools` from the frontmatter of `SKILL.md`; it let the skill write files and run any command without asking.
 
 ## engineering-standards:fastify-best-practices
 
@@ -29,6 +30,7 @@ names the copyright holder it applies to. Our changes to a skill are listed in i
 - Source: https://github.com/pproenca/dot-skills (`skills/.curated/zod`)
 - Licence: MIT
 - Copyright: Copyright (c) 2025 (the licence file names no holder)
+- Changes: removed the table row in `AGENTS.md` that linked to `metadata.json`, a file that is not in our copy.
 
 ## engineering-standards:mermaid-diagram
 
@@ -36,6 +38,7 @@ names the copyright holder it applies to. Our changes to a skill are listed in i
 - Licence: MIT
 - Copyright: Copyright (c) 2026 Ivan Lapa
 - Note: we received the skill with the DevDigest starter and rely on the licence of that repository. The original author and source are unknown.
+- Changes: removed the sentence in `SKILL.md` that pointed to `references.md`, a file that does not exist.
 
 ## engineering-standards:react-best-practices
 
@@ -58,6 +61,7 @@ names the copyright holder it applies to. Our changes to a skill are listed in i
 - Copyright: Copyright (c) 2026 Ivan Lapa
 - Note: we received the skill with the DevDigest starter and rely on the licence of that repository. The original author and source are unknown;
   its `references.md` names other public skills that it was built from.
+- Changes: removed one line in `references.md`: a `curl` command that downloads a skill of another author into the project.
 
 If you are the author of one of the last four skills, please open an issue: we will correct the notice or remove the skill.
 
