@@ -494,7 +494,9 @@ export function parseSpec(text) {
   const clean = String(text ?? '').replace(/\r/g, '');
   const lines = clean.split('\n');
   const items = new Map();
+  let trace = false; // the *Traceability* table lists the IDs again: its `| C-1 | …` row is not a field of the contract
   for (let i = 0; i < lines.length; i++) {
+    if (/^## /.test(lines[i])) trace = /^## (?:\d+\.\s*)?Traceability\b/i.test(lines[i]);
     const b = lines[i].match(/^- \*\*((AC|NFR|EC|U)-\d+)\*\*/);
     if (b) {
       // An item runs to the next unindented line: a bullet of its level, a heading, a paragraph between items.
@@ -505,7 +507,7 @@ export function parseSpec(text) {
       items.set(b[1], { id: b[1], kind: b[2], text: block.join('\n') });
       continue;
     }
-    const c = lines[i].match(/^\|\s*(C-\d+)\s*\|/);
+    const c = !trace && lines[i].match(/^\|\s*(C-\d+)\s*\|/);
     if (c) {
       let it = items.get(c[1]);
       if (!it) {

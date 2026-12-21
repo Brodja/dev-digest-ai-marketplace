@@ -193,6 +193,13 @@ describe('parseSpec', () => {
     assert.match(c.text, /total_count/);
     assert.ok(!c.text.includes('OrderRow'));
   });
+  test('the Traceability table names a contract, but its row is not a field of it', () => {
+    const table = '| ID | User story | Goal | Edge cases | Verify level |\n|----|----|----|----|----|\n| AC-1 | US-1 | G1 | EC-1 | unit |\n| C-1 | US-1 | G1 | — | integration |\n';
+    const s = parseSpec(`${specText}\n## Traceability\n${table}`);
+    assert.equal(s.items.get('C-1').text, spec().items.get('C-1').text);
+    assert.deepEqual([...s.items.keys()], [...spec().items.keys()]);
+    assert.equal(parseSpec(`## Traceability\n${table}\n## Contracts\n| C-1 | orders |\n`).items.get('C-1').rows.length, 1, 'the next section counts again');
+  });
   test('U-n bullets and EC → AC links', () => {
     const s = spec();
     assert.match(s.items.get('U-1').text, /never as HTML/);
