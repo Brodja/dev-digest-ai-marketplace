@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
-  "name": "dev-digest-ai-marketplace",
-  "description": "Claude Code plugins for spec-driven development: engineering standards, research, architecture review and the SDD workflow.",
+  "name": "dev-digest-ai-marketplace-stable",
+  "description": "Stable channel of dev-digest-ai-marketplace: a release that has proved itself, not always the latest. Claude Code plugins for spec-driven development: engineering standards, research, architecture review and the SDD workflow.",
   "owner": {
     "name": "Brodja",
     "url": "https://github.com/Brodja"
