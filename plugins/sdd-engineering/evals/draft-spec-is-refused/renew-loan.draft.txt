@@ -1,0 +1,73 @@
+# Spec: Renew a loan
+Spec ID: SPEC-2026-12-01-renew-loan
+Status: draft
+Supersedes: —
+Date: 2026-12-01 · Packages: the project · Sources: brief
+
+## Problem and user
+Members come to the desk only to extend a loan. The desk wants the API to do it.
+
+## Goals / Non-goals
+**Goals**
+- G1 A member extends an open loan without a visit → AC-1, AC-2, AC-3
+**Non-goals**
+- Reservations, fines, notifications
+
+## User stories
+- **US-1** As a member, I want to renew my loan, so that I can keep the book longer.
+
+## Phases
+n/a
+
+## Acceptance criteria (EARS)
+- **AC-1** (US-1) WHEN `POST /loans/:id/renewals` is called for a loan that is not returned, the system shall move its due date 14 days forward and answer 201 with the loan.
+  *Verify:* integration — the due date in the response is 14 days later
+- **AC-2** (US-1) IF the loan does not exist, THEN the system shall answer 404 with the error code `loan_not_found`.
+  *Verify:* integration — status and code
+- **AC-3** (US-1) IF the loan is already returned, THEN the system shall answer 409 with the error code `loan_returned`.
+  *Verify:* integration — status and code
+
+## Edge cases
+- **EC-1** The loan is overdue on the day of the renewal → AC-1
+
+## Failing dependencies
+n/a — the data lives in memory
+
+## Non-functional requirements
+- **NFR-1** compatibility: `GET /loans/:id` returns the same fields as before. *Verify:* integration — field by field
+
+## Design references
+n/a
+
+## Workflow and module communication
+n/a
+
+## Contracts (data shapes)
+| ID | Shape | Surface | Field | Type | Required | Meaning |
+|----|-------|---------|-------|------|----------|---------|
+| C-1 | Loan | API | id | integer | yes | Loan |
+| C-1 | Loan | API | dueDate | string, YYYY-MM-DD | yes | The new due date |
+
+## Inputs and provenance
+| Input or output | Source | Provenance |
+|-----------------|--------|------------|
+| due date | loans | `[reused: loans]` |
+
+## Untrusted inputs
+- **U-1** The loan id in the path — request — validated as a positive integer — AC-2
+
+## Open questions
+none
+
+## Clarifications
+- 2026-12-01 — Q: By how many days? → A: 14 → AC-1
+
+## Traceability
+| ID | User story | Goal | Edge cases | Verify level |
+|----|------------|------|------------|--------------|
+| AC-1 | US-1 | G1 | EC-1 | integration |
+| AC-2 | US-1 | G1 | — | integration |
+| AC-3 | US-1 | G1 | — | integration |
+| NFR-1 | — | G1 | — | integration |
+| C-1 | US-1 | G1 | — | integration (contract, field by field) |
+| U-1 | US-1 | G1 | — | via AC-2 |
