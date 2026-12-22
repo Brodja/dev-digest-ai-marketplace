@@ -23,6 +23,9 @@ claude plugin install sdd-engineering@dev-digest-ai-marketplace --scope project
 
 `--scope project` turns the plugin on for one repository. Its dependencies are installed with it.
 
+Already installed? [How to update, with the example 1.0.0 → 1.1.0](docs/RELEASES.md#example-from-100-to-110). `sdd-engineering` 1.1.0 adds one rule: a spec is
+not finished while a mandatory requirement has no acceptance criterion.
+
 To stay on a release that has proved itself, not always the latest, use the [stable channel](docs/RELEASES.md#stable-channel). It is also the way
 [back to 1.0.0](docs/RELEASES.md#going-back-to-100).
 

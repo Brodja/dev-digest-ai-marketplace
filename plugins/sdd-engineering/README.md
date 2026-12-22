@@ -3,7 +3,7 @@
 Takes a feature from a spec to reviewed code: spec → plan → implementation → tests → review → retrospective. You approve the spec and the plan; the
 agents do the rest and stop for you at the checkpoints.
 
-> **Status: released.** Versions and what changed in each: [CHANGELOG.md](CHANGELOG.md). Five evals are in `evals/`. [How to run them](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/CONTRIBUTING.md#evals).
+> **Status: released.** Versions and what changed in each: [CHANGELOG.md](CHANGELOG.md). Seven evals are in `evals/`. [How to run them](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/CONTRIBUTING.md#evals).
 > A spec and a plan for one small endpoint cost about $1.06 by the list prices of 2026-12-22 ([measurement](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/docs/COST-BASELINE.md)).
 
 ## How it works
@@ -31,13 +31,31 @@ flowchart TD
 
 | Step | Who | Writes | You decide |
 |------|-----|--------|------------|
-| 1. Spec | `spec-creator` (opus). Asks about gaps and edge cases, proposes, never decides for you | `docs/specs/YYYY-MM-DD-<slug>.md`, `Status: draft` | The answers, then "approved" |
+| 1. Spec | `spec-creator` (opus). Asks about gaps and edge cases, proposes, never decides for you. Leaves no mandatory requirement without an acceptance criterion | `docs/specs/YYYY-MM-DD-<slug>.md`, `Status: draft` | The answers, then "approved" |
 | 2. Plan | `implementation-planner` (opus). Refuses a draft spec or one with an open `[NEEDS CLARIFICATION]` | `docs/plans/NNN-<slug>.md`, `Status: draft` | Single- or multi-agent, other questions, then "approved" |
 | 3. Run | `/sdd-engineering:run-plan` in your session, with `implementer`, `test-writer`, `plan-verifier` (sonnet) and `architecture-review:architecture-reviewer` | Code and tests in your working tree; `.run-plan/<NNN>/` | A dirty tree, first tests, whether to go on after a failed gate, which findings to fix |
 | 4. Retro | `/sdd-engineering:workflow-retro` in the same session | One row in `docs/retros/ledger.md` | Which actions to take |
 
 Nothing is committed, pushed or merged: you review `git diff` and commit. `spec-creator` and `implementation-planner` set `approved` only when you say so in the
 conversation, or you edit the line yourself. `run-plan` and `workflow-retro` start only when you type them.
+
+### Requirements coverage
+
+Since 1.1.0 every spec has a table with each of your requirements, in your words, and the criteria that check it:
+
+| ID | Requirement, in the user's words | Kind | AC |
+|----|----------------------------------|------|----|
+| R-1 | "an unknown id gives 404" | mandatory | AC-2 |
+| R-2 | "nice to have: the year of the edition" | optional | — |
+| R-3 | "the page has to be pleasant to use" | mandatory | [NEEDS CLARIFICATION: R-3 has no acceptance criterion — what would show that it is pleasant] |
+
+- A requirement is mandatory unless you call it optional or nice to have.
+- Row R-3 keeps the spec in `draft`, also when you approved it in advance, and the planner and `run-plan` refuse it. The agent does not make up a criterion for you, also when
+  you asked it to decide the rest itself, or when the session that started it did.
+- Three ways on: say how to check the requirement, drop it (it becomes a non-goal), or make it optional.
+- When Claude itself or another agent tries to take that marker out of the spec, Claude Code asks you first and shows the requirement. Confirm only if you gave the
+  answer. How it works and what goes around it: [the guard hook](#the-guard-hook).
+- A spec written with 1.0.0 has no such table and works as before.
 
 ## Install
 
@@ -110,10 +128,17 @@ start `research-tools:researcher` and no other agent.
 `hooks/hooks.json` starts `hooks/agent-guard.mjs` before every Write, Edit, NotebookEdit, Bash, Agent and Skill call, in every session, while the plugin is
 enabled.
 
-- For the main session and for any agent that is not one of the five above it does nothing: exit 0, no output. That costs one short `node` start per call.
+- For the main session and for any agent that is not one of the five above it does nothing, with the one exception below: exit 0, no output. That costs one short
+  `node` start per call.
+- **The exception, since 1.1.0:** when Write, Edit or MultiEdit would take `[NEEDS CLARIFICATION: R-n has no acceptance criterion` out of a `.md` file in
+  `docs/specs/`, the hook makes Claude Code ask you, whoever makes the change, except `spec-creator`. The question names the requirement in your words. It compares the
+  file before and after the change, so any other edit of a spec, its `Status` and other open markers raise no question.
+  - Without a person, in `claude -p`, the change is refused and Claude reads why.
+  - It does not see a change through the shell (`sed`, `mv`, a script) or a copy of the spec under a new name, and it cannot know whether you really gave an answer.
+    Your confirmation is what counts.
 - For our agents it applies the table above. For `implementer` and `test-writer` it also blocks git commands that change history, the branch or the working tree
   (`commit`, `push`, `checkout`, `reset`, `stash`, …) and `docker compose down -v`; read-only git is fine.
-- It only blocks. It never approves a call, never changes settings and never uses the network. It is a guardrail against mistakes, not a sandbox: a shell
+- It blocks our agents and asks in that one case. It never approves a call, never changes settings and never uses the network. It is a guardrail against mistakes, not a sandbox: a shell
   command can still write any file.
 - If `node` cannot be started, Claude Code treats the hook as a failed hook that does not block, and the guard is off. Install with `--scope project`, so that it
   runs only in the projects that use it.

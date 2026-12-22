@@ -1,5 +1,5 @@
 {
-  "description": "Keeps the agents of sdd-engineering inside their own paths. It only blocks and ignores every other caller.",
+  "description": "Keeps the agents of sdd-engineering inside their own paths. For every other caller it does one thing: it asks the person before the marker of a requirement without an acceptance criterion leaves a spec. It never allows a call.",
   "hooks": {
     "PreToolUse": [
       {

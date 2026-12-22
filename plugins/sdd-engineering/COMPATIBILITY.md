@@ -35,6 +35,21 @@ of their frontmatter:
 | `implementation-planner` as a subagent in a NestJS project with zod | Read `package.json`, then loaded `onion-architecture`, `zod` and `security` with the Skill tool, 4 of 4 times |
 | Every plan of the scenario | Accepted by the preflight of `run-plan` |
 
+For 1.1.0 `spec-creator` changed, and the guard hook got one question. Checked on 2026-12-22 in the same way, on 2.1.333, one run per case unless a number is given:
+
+| Check | Result |
+|-------|--------|
+| Six of the seven evals of this plugin | Passed with the released text of the agent, before the hook got its question |
+| `untestable-requirement-blocks-the-spec` | With the hook all five runs ended with `Status: draft`, the marker and no plan. By the graders 2 of 3, then 2 of 2 after two of them were replaced by one: they had failed a run in which the session set `approved` for a moment and took it back when the hook kept the marker. Without the hook only 2 of 4: the main session closed the question itself |
+| The question of the hook in `claude -p` | The change was refused and Claude got the reason, with `Edit` allowed by a rule and with `acceptEdits`; another edit of the same file went through |
+| The same two new evals on 1.0.0 | Both failed, so they do check the new rule |
+| A spec with the new table, fully covered | Planned; the preflight of `run-plan` accepted the plan |
+| A spec with the new marker, set to `approved` by hand | Refused by the unchanged `implementation-planner` and by the preflight |
+| A spec of 1.0.0, without the table | Accepted by the preflight as before (test, no model) |
+
+Not checked for 1.1.0: the new rule with `claude --agent`, where the agent asks a real user, and with a user who answers, drops a requirement or makes it optional;
+the question of the hook in a dialog with a person, and in the permission modes `bypassPermissions`, `dontAsk` and `auto`.
+
 Not checked: this version of `implementation-planner` with `claude --agent`, macOS and Linux with real agents, yarn, a workspace with several packages in a
 live run, multi-agent mode with real agents, integration tests, `run-plan` with `claude --plugin-dir` instead of an installation.
 
@@ -59,4 +74,6 @@ For the rest (version ranges in `dependencies`, the exec form of a hook, `agent_
 - Without the `Read` rule above, every read of a reference file of a skill asks for permission. In `run-plan` the reference files are copied into
   `.run-plan/<NNN>/refs/` instead; this needs an installed plugin, not `--plugin-dir`.
 - If `node` cannot be started, the guard is off without a message.
+- The question about a requirement without a criterion covers Write, Edit and MultiEdit. A change of the spec through the shell, or a copy of it under a new name, goes
+  around it.
 - The journals that `workflow-retro deep` reads are internal files of Claude Code: a new version may change them, and the retro then shows less.

@@ -115,8 +115,8 @@ claude plugin eval ./plugins --eval-dir research-tools/evals --trust-plugin --sc
 
 | What | Estimated cost |
 |------|----------------|
-| All cases except the cost scenario, one run each, with the plugin | about $1.10 |
-| The same, with and without the plugin | about $1.70 |
+| All cases except the cost scenario, one run each, with the plugin | about $2.30; $1.10 of it are the two cases with the tag `requirements` |
+| The same, with and without the plugin | about $2.90, plus the two `requirements` cases without the plugin, which were not measured |
 | The cost scenario `spec-and-plan`, one run | about $1.10 |
 
 **Why CI does not run them:** they need a Claude account and cost money for every push; a pull request from a fork must not get that access; and the answer

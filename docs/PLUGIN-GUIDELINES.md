@@ -67,7 +67,10 @@ A plugin hook runs in **every** session and for **every** agent while the plugin
 - Look at `agent_type` first. For our agents it is always the full name, `<plugin>:<agent>`; in the main session it is absent (*probed*).
 - For anyone else: exit 0, no output. An error before the caller is known is also exit 0, so that our bug never blocks somebody else's work.
 - For our agents: exit 2 with a reason to block, also on an internal error.
-- A hook may only block. It never returns `allow`, never changes settings and never uses the network.
+- A hook may block one of our agents. It never returns `allow`, never changes settings and never uses the network.
+- For anyone else a hook may at most ask: `permissionDecision: "ask"` with exit 0 and a reason. Only for a step that belongs to a person, narrow enough to stay silent
+  in ordinary work, and named in the README. Without a person (`claude -p`) the question is a refusal, and Claude reads the reason, so say there what to do next.
+  The one case so far: the marker of an uncovered requirement in `sdd-engineering` ([PLUGINS-SPEC.md, §7](PLUGINS-SPEC.md#7-guard-hook)).
 - Use the exec form, which needs no quoting: `"command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/x.mjs"]`.
 
 ## Documents

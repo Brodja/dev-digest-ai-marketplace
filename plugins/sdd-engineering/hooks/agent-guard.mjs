@@ -2,7 +2,8 @@
 // PreToolUse guard for the agents of this plugin. hooks.json starts it in every session and for every agent, so the first
 // question is who calls:
 //
-//   no agent_type (the main session), any other agent, a bare `implementer`, unreadable input → exit 0, no output
+//   no agent_type (the main session), any other agent, a bare `implementer`, unreadable input → exit 0, no output,
+//   with one exception: a change that takes the marker of an uncovered requirement out of a spec → "ask", see below
 //   exactly `sdd-engineering:<role>`, a role below → the rules of that role; a violation is exit 2 with the reason
 //   an error after the caller is known to be ours → exit 2: our agents fail closed
 //
@@ -15,7 +16,11 @@
 //   plan-verifier           nothing: every routed tool is blocked
 //   Skill                   the first four agents load the skills of engineering-standards and engineering-insights of this plugin
 //
-// The hook only blocks: it never prints a decision that allows a call, so it cannot widen permissions. Deny checks ignore
+// The exception. `[NEEDS CLARIFICATION: R-n has no acceptance criterion` in docs/specs/ is a question that only a person can
+// close, and it is all that stops the planner and preflight. When anybody but spec-creator removes it with a file tool, the
+// person is asked first; without a person (`claude -p`) Claude Code refuses the call. An error here is silent.
+//
+// The hook blocks or asks: it never prints a decision that allows a call, so it cannot widen permissions. Deny checks ignore
 // letter case, because Windows and macOS do. Allow lists are case-sensitive, so a variant is blocked, except docs/plans/:
 // there the variant is the same folder. It is a guardrail against mistakes, not a sandbox: a shell command can still
 // write any file.
@@ -61,6 +66,7 @@ function projectOf(event) {
   return { base, roots: [...(same(real(opened), real(top)) ? [opened] : []), top, real(top)], inGit: true };
 }
 
+const fold = (p) => p.toLowerCase().split('/').map((s) => s.replace(/[. ]+$/, '') || s).join('/');
 const firstLine = (err) => String(err.stderr || err.message).trim().split('\n')[0];
 
 /**
@@ -78,8 +84,7 @@ function target(input, event, tool) {
   if (!rels.length) block(`'${raw}' is outside the project — write only inside it`);
   const rel = rels[0].split(path.sep).join('/');
   if (process.platform === 'win32' && rel.includes(':')) block(`'${raw}' names a stream of a file — write the file itself`);
-  const lc = rel.toLowerCase().split('/').map((s) => s.replace(/[. ]+$/, '') || s).join('/');
-  return { rel, lc, root: project.roots[0], inGit: project.inGit };
+  return { rel, lc: fold(rel), root: project.roots[0], inGit: project.inGit };
 }
 
 /** Does git say yes? Exit 1 is a no; any other failure is an error, so our agent is blocked. */
@@ -132,6 +137,50 @@ function testFile(t) {
   if (!rules.isTestPath(t.rel)) {
     block(`'${t.rel}' — test-writer writes only test files: ${rules.TEST_PATHS_TEXT}. Report what production code, configs or package files need`);
   }
+}
+
+// ------------------------------------------------------------------------------------------ a requirement nobody can check
+
+const NO_CRITERION = /\[NEEDS CLARIFICATION:\s*(R-\d+)\s+has\s+no\s+acceptance\s+criterion/g;
+
+/** Text as the Edit tool compares it: line ends and curly quotes make no difference. */
+const plain = (text) => text.replace(/\r\n/g, '\n').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"');
+const uncovered = (text) => new Set([...text.matchAll(NO_CRITERION)].map((m) => m[1]));
+
+/** The text after the edits, one after the other. The same text when the tool will refuse one of them: then nothing changes. */
+function edited(text, edits) {
+  let out = text;
+  for (const { old_string: from, new_string: to, replace_all: all } of edits) {
+    const parts = from ? out.split(plain(from)) : [];
+    if (parts.length < 2 || (parts.length > 2 && !all)) return text;
+    out = parts.join(plain(to));
+  }
+  return out;
+}
+
+/** The requirement in the user's words, from its row in *Requirements coverage*. */
+function inWords(text, id) {
+  const row = text.split('\n').find((line) => new RegExp(`^\\s*\\|[\\s*]*${id}[\\s*]*\\|`).test(line));
+  const words = (row?.split(/(?<!\\)\|/)[2] ?? '').trim().replace(/^"|"$/g, '');
+  if (!words) return id;
+  return `${id} "${words.length > 300 ? `${words.slice(0, 300)}…` : words}"`;
+}
+
+/** Why a person has to confirm this call of somebody who is not ours, or nothing. Reads a file only in docs/specs/. */
+function whyAsk({ tool_name: tool, tool_input: input, cwd }) {
+  if (!['Write', 'Edit', 'MultiEdit'].includes(tool)) return '';
+  const file = path.resolve(cwd ?? '', input.file_path.replace(/\\/g, '/'));
+  if (!/\/docs\/specs\/.*[^/]\.md$/.test(fold(file.split(path.sep).join('/')))) return '';
+  const before = plain(readFileSync(file, 'utf8')); // a new file: an error, so silence
+  const open = uncovered(before);
+  if (!open.size) return '';
+  const left = uncovered(tool === 'Write' ? plain(input.content) : edited(before, input.edits ?? [input]));
+  const closed = [...open].filter((id) => !left.has(id));
+  if (!closed.length) return '';
+  return `This change to ${path.basename(file)} removes the open marker of ${closed.map((id) => inWords(before, id)).join(' and of ')}: mandatory, and without an `
+    + 'acceptance criterion. Only a person can close that: with a measure, by dropping the requirement or by making it optional. An approval in advance, or a '
+    + 'measure that the assistant chose, does not. For the person: confirm only if you gave that answer yourself. For the assistant, when this is refused: keep the marker '
+    + 'and `Status: draft`, start no plan, and put the question to the person.';
 }
 
 // ------------------------------------------------------------------------------------------ agents and skills
@@ -228,4 +277,11 @@ if (Object.hasOwn(ROLES, caller)) {
     writeSync(2, `agent-guard[${caller}] BLOCKED: ${String(err?.message ?? err).replace(/\s*[\r\n]+\s*/g, ' ')}\n`);
     process.exitCode = 2;
   }
+} else {
+  try {
+    const reason = whyAsk(event);
+    if (reason) {
+      writeSync(1, JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `agent-guard: ${reason}` } }));
+    }
+  } catch { /* not our agent: whatever went wrong here must not disturb anybody */ }
 }

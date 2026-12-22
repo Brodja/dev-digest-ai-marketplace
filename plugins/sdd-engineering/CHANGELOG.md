@@ -2,6 +2,23 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [SemVer](https://semver.org/).
 
+## 1.1.0 — 2026-12-22
+
+### Added
+
+- `spec-creator` does not finish a spec while a mandatory requirement has no acceptance criterion:
+  - A new section of the spec, *Requirements coverage*, lists each of your requirements as `R-1`, `R-2`, … with your words, `mandatory` or `optional`, and the
+    criteria that check it. A requirement is mandatory unless you call it optional or nice to have.
+  - A mandatory requirement that nothing in your request makes checkable becomes a question. Without an answer the spec holds
+    `[NEEDS CLARIFICATION: R-n has no acceptance criterion — …]` and stays `draft`, also when you approved it in advance or asked the agent to decide
+    the rest itself. The reply names the requirement and what is needed from you: the missing measure, or your word that it is dropped or optional.
+- Guard hook: before anybody but `spec-creator` takes the marker of such a requirement out of a spec with Write, Edit or MultiEdit, Claude Code asks you and
+  names the requirement. In `claude -p`, where nobody can answer, the change is refused. This is the only case in which the hook reacts to your own session; a change
+  through the shell goes around it.
+- Evals `every-requirement-has-a-criterion` and `untestable-requirement-blocks-the-spec`.
+
+Nothing to migrate: specs of 1.0.0 have no such section and are planned and run as before. The planner, `run-plan` and the dependencies did not change.
+
 ## 1.0.0 — 2026-12-22
 
 ### Added

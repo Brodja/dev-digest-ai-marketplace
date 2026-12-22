@@ -32,7 +32,10 @@ const fill = (example, pairs) => pairs.reduce((s, [from, to]) => {
   assert.ok(s.includes(from), `the example has ${from}`);
   return s.split(from).join(to);
 }, example);
-const filledSpec = (status = 'approved') => fill(specExample, [
+/** The cell of a mandatory requirement that has no criterion yet, as the template of spec-creator writes it. */
+const NO_CRITERION = '[NEEDS CLARIFICATION: R-3 has no acceptance criterion — <what the user must give>]';
+const filledSpec = (status = 'approved', r3 = 'AC-2') => fill(specExample, [
+  [NO_CRITERION, r3],
   ['Status: draft', `Status: ${status}`], ['SPEC-YYYY-MM-DD-<feature-slug>', 'SPEC-2026-12-21-stock-list'], [' | [NEEDS CLARIFICATION: …]', ''],
   ['- [NEEDS CLARIFICATION] Q1 <question> — options: <A / B>, proposal: <A> — blocks: AC-n | none', 'none'], ['YYYY-MM-DD', '2026-12-21'],
 ]);
@@ -53,7 +56,7 @@ describe('the spec example of spec-creator', () => {
     assert.deepEqual(s.items.get('EC-1').links, ['AC-1']);
     assert.deepEqual([s.items.get('C-1').rows.length, s.items.get('C-1').header.length], [1, 2]);
     assert.match(s.items.get('U-1').text, /AC-1$/);
-    assert.equal(s.clarifications.length, 2);
+    assert.equal(s.clarifications.length, 3);
   });
   test('filled in: the Spec ID is read and nothing is open', () => {
     const s = parseSpec(filledSpec());
@@ -107,6 +110,53 @@ describe('both examples together, through the command lines', () => {
     assert.equal(r.status, 1, r.all);
     assert.match(r.stdout, /plan Status is 'draft'/);
     assert.match(r.stdout, /spec Status is 'draft'/);
+  });
+});
+
+describe('a mandatory requirement without an acceptance criterion', () => {
+  const HEADING = '## Requirements coverage\n';
+  const project = (spec) => makeProject({
+    'package.json': { name: 'stock', version: '1.0.0' }, 'src/app.ts': 'export {};\n', [SPEC]: spec, [PLAN]: filledPlan(),
+  });
+  const preflight = (spec) => project(spec).start('skills/run-plan/scripts/preflight.mjs', [PLAN]);
+
+  test('its marker stops preflight, also when somebody set the spec to approved', async () => {
+    const spec = filledSpec('approved', NO_CRITERION);
+    const line = spec.split('\n').findIndex((l) => l.startsWith('| R-3 |')) + 1;
+    assert.ok(line > 0);
+    const r = await preflight(spec);
+    assert.equal(r.status, 1, r.all);
+    assert.ok(r.stdout.includes(`spec has 1 open [NEEDS CLARIFICATION] (line ${line})`), r.stdout);
+    assert.doesNotMatch(r.stdout, /spec Status is/);
+  });
+  test('its marker stops the planner too: Step 0 knows any marker and asks for no table', () => {
+    const step = text['implementation-planner'].split('\n## Step 0 — is the spec plannable?\n')[1].split('\n## ')[0];
+    assert.match(step, /Write \*\*no plan\*\*/);
+    const marker = /- it contains any `(\[NEEDS CLARIFICATION)` marker;/.exec(step)?.[1];
+    assert.ok(marker && NO_CRITERION.startsWith(marker));
+    assert.doesNotMatch(text['implementation-planner'], /Requirements coverage|\bR-\d|\bR-n\b/);
+  });
+  test('a spec of 1.0.0, without the table, is accepted as before and read the same way', async () => {
+    const [before, rest] = filledSpec().split(HEADING);
+    const old = before + rest.slice(rest.indexOf('## Edge cases\n'));
+    assert.doesNotMatch(old, /\bR-1\b|Requirements coverage/);
+    assert.deepEqual(parseSpec(old), parseSpec(filledSpec()));
+    const r = await preflight(old);
+    assert.equal(r.status, 0, r.all);
+  });
+  test('the rule of spec-creator: who is mandatory, no made-up criterion, no approval in advance', () => {
+    const rule = text['spec-creator'].split('\n### Requirements coverage\n')[1].split('\n### ')[0].replace(/\s+/g, ' ');
+    for (const s of [
+      'A spec is not finished while a mandatory requirement of the user has no acceptance criterion.',
+      '**Mandatory** is every requirement that the user did not call optional',
+      'Never write a criterion only to fill the table',
+      'give no measure, whether the user or the brief of a caller says so',
+      'the marker goes only against an answer of the user to this question',
+      NO_CRITERION.replace('R-3', 'R-n'),
+      'The spec stays `draft`: an approval given in advance was for a finished spec.',
+      '**Only the user** can drop a requirement',
+    ]) assert.ok(rule.includes(s), s);
+    assert.match(text['spec-creator'], /^\*\*No criterion yet:\*\* R-n /m);
   });
 });
 
