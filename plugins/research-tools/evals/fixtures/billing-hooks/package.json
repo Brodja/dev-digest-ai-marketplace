@@ -1,0 +1,9 @@
+{
+  "name": "billing-hooks",
+  "version": "2.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "vitest run" },
+  "dependencies": { "fastify": "^5.2.0" },
+  "devDependencies": { "typescript": "^5.7.0", "vitest": "^3.0.0" }
+}

@@ -110,6 +110,19 @@ describe('both examples together, through the command lines', () => {
   });
 });
 
+describe('the file name is the one of the agent, not of the brief', () => {
+  for (const [agent, pattern, next] of [
+    ['spec-creator', '- File `YYYY-MM-DD-<feature-slug>.md`', '- `Spec ID:'], ['implementation-planner', '- File: `docs/plans/NNN-<kebab-slug>.md`', '- `Status: draft`'],
+  ]) {
+    test(agent, () => {
+      const rule = text[agent].split(pattern)[1]?.split(next)[0].replace(/\s+/g, ' ');
+      assert.ok(rule, 'the pattern stands in the prompt');
+      assert.match(rule, /always gets this folder and this pattern\. .* take only the slug from it/);
+      assert.match(text[agent], /^\*\*Name:\*\* the brief asked for .* only the slug was taken/m);
+    });
+  }
+});
+
 describe('which skill for which file: the planner and scope.mjs', () => {
   const section = text['implementation-planner'].split('\n### Which skill for which file\n')[1].split(/\n## /)[0];
   const plain = (s) => s.replace(/`/g, '').replace(/\s+/g, ' ').trim();
@@ -141,16 +154,29 @@ describe('frontmatter', () => {
     };
     for (const a of AGENTS) assert.deepEqual(splitTools(field(a, 'tools').value), expected[a], a);
   });
+  test('spec-creator starts first for new behaviour, but not when the user wants the change without a spec', () => {
+    const { value } = field('spec-creator', 'description');
+    assert.match(value, /^MUST BE USED as the first tool call for every request for new or changed behaviour/);
+    assert.match(value, /Not for [^.]*a change that the user explicitly asks to make right away without a spec/);
+  });
   test('the hook knows exactly these agents', () => {
     const roles = /const ROLES = \{\n([\s\S]*?)\n\};/.exec(read('hooks/agent-guard.mjs'))[1];
     assert.deepEqual([...roles.matchAll(/^ {2}'?([a-z-]+)'?: \{/gm)].map((m) => m[1]).sort(), [...AGENTS].sort());
     assert.deepEqual(fs.readdirSync(script('agents')).sort(), AGENTS.map((a) => `${a}.md`).sort());
   });
-  test('the two agents that run as a session name every skill they must load themselves', () => {
-    for (const a of ['spec-creator', 'implementation-planner']) {
-      const step = text[a].split('\n## First — load your skills\n')[1]?.split('\n## ')[0];
-      assert.ok(step, `${a} has the step`);
-      for (const { value } of field(a, 'skills').items) assert.ok(step.includes(value.split(':')[1]), `${a} loads ${value}`);
-    }
+  test('spec-creator, which also runs as a session, names every skill it must load itself', () => {
+    const step = text['spec-creator'].split('\n## First — load your skills\n')[1]?.split('\n## ')[0];
+    assert.ok(step, 'it has the step');
+    for (const { value } of field('spec-creator', 'skills').items) assert.ok(step.includes(value.split(':')[1]), `it loads ${value}`);
+  });
+  test('implementation-planner preloads nothing: it loads skills by its table, after package.json', () => {
+    const planner = text['implementation-planner'];
+    assert.equal(field('implementation-planner', 'skills'), undefined);
+    assert.ok(field('implementation-planner', 'tools').value.split(/,\s*/).includes('Skill'));
+    const step = planner.split('\n## Skills — only those this project needs\n')[1]?.split('\n## ')[0];
+    assert.match(step, /\*Which skill for which file\*/);
+    assert.match(step, /after Step 0 has passed and you have read the\s+`package\.json`/);
+    assert.match(planner, /its dependencies choose the skills[\s\S]{0,80}Now load those skills\./);
+    assert.doesNotMatch(planner, /preloaded skills|skills of your frontmatter/);
   });
 });

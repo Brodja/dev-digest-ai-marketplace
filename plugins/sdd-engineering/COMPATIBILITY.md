@@ -20,15 +20,24 @@ of their frontmatter:
 | Check | Result |
 |-------|--------|
 | Installing `sdd-engineering` | Its three dependencies came with it |
-| `--agent sdd-engineering:implementation-planner` | It loaded its nine skills with the Skill tool before anything else; nothing is preloaded in this mode |
+| `--agent sdd-engineering:implementation-planner` | It loaded its nine skills with the Skill tool before anything else. Changed since then: see the evals below |
 | `agent_type` in the hook | `sdd-engineering:<name>` for our agents, as a subagent and with `--agent`; none in the main session |
 | The guard | Blocked `git stash` of `implementer`, three calls of `spec-creator` (a file outside `docs/specs/`, `docs/specs/README.md`, the `Explore` agent); let `general-purpose` and `research-tools:researcher` through |
 | A subagent reads a reference file of a skill in the plugin cache | Refused without a rule; allowed with `Read(~/.claude/plugins/cache/dev-digest-ai-marketplace/**)` |
 | The whole workflow | spec-creator → approval → implementation-planner → approval → `/sdd-engineering:run-plan` → `/sdd-engineering:workflow-retro`, in sessions without a terminal (`claude -p`) |
 | A request that is not about a feature ("explain this file", "run the tests") | No agent and no skill of this plugin started |
 
-Not checked: macOS and Linux with real agents, yarn, a workspace with several packages in a live run, multi-agent mode with real agents, integration tests,
-`claude --plugin-dir` instead of an installation, evals.
+On 2026-12-22, with `claude plugin eval`, which loads the plugins from the folder, not from an installation:
+
+| Check | Result |
+|-------|--------|
+| The five evals of this plugin | Passed. The fixed scenario passed 3 of 3 times with the planner that chooses its skills itself, and once after the last change of both agents |
+| `implementation-planner` as a subagent in a NestJS project with zod | Read `package.json`, then loaded `onion-architecture`, `zod` and `security` with the Skill tool, 4 of 4 times |
+| Every plan of the scenario | Accepted by the preflight of `run-plan` |
+
+Not checked: `implementation-planner` with `--agent` since it chooses its skills itself, macOS and Linux with real agents, yarn, a workspace with several
+packages in a live run, multi-agent mode with real agents, integration tests,
+`run-plan` with `claude --plugin-dir` instead of an installation.
 
 ## Versions in the documentation
 
@@ -38,7 +47,7 @@ The documentation of Claude Code states a minimum version for these features tha
 |---------|---------|--------|
 | Dependencies installed automatically during an update | 2.1.319 | [Dependencies](https://code.claude.com/docs/en/plugins/dependencies) |
 | `--plugin-dir` with a folder that holds several plugins | 2.1.265 | [Dependencies](https://code.claude.com/docs/en/plugins/dependencies) |
-| `claude plugin eval`, for the evals of a later version | 2.1.269 | [Plugin evals](https://code.claude.com/docs/en/plugin-evals) |
+| `claude plugin eval`, only to run the evals | 2.1.269 | [Plugin evals](https://code.claude.com/docs/en/plugin-evals) |
 
 For the rest (version ranges in `dependencies`, the exec form of a hook, `agent_type` in hook input, `skills:` and `Agent(<name>)` in an agent, the path variables,
 `disable-model-invocation`, `claude plugin list --json`) no page gives a version. No feature that the plugin uses is documented as needing a version newer than
@@ -46,8 +55,8 @@ For the rest (version ranges in `dependencies`, the exec form of a hook, `agent_
 
 ## Known limits
 
-- A session started with `--agent` gets no preloaded skills. `spec-creator` and `implementation-planner` load theirs with the Skill tool, which costs the same text
-  once more in that session.
+- A session started with `--agent` gets no preloaded skills. `spec-creator` loads its two with the Skill tool. `implementation-planner` preloads nothing in any mode
+  and loads the skills that fit the project.
 - Without the `Read` rule above, every read of a reference file of a skill asks for permission. In `run-plan` the reference files are copied into
   `.run-plan/<NNN>/refs/` instead; this needs an installed plugin, not `--plugin-dir`.
 - If `node` cannot be started, the guard is off without a message.

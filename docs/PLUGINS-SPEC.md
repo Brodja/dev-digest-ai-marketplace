@@ -48,7 +48,7 @@ Groups: **R** reusable · **P** project-specific · **O** optional integration �
 | `unit-testing-workspace` | L | — | Local eval output |
 | **Hook:** `agent-guard.mjs` | R after a rewrite | sdd-engineering | Keeps writing agents inside their paths (§7) |
 | **Evals:** `agents/architecture-reviewer` | R after a rewrite | architecture-review | Same checks on neutral diffs, native eval format |
-| `agents/test-writer` | R after a rewrite | sdd-engineering | Translated prompt; the test file comes back in the reply, no shell |
+| `agents/test-writer` | R after a rewrite | Not moved yet | Not among the evals of 1.0.0; the guard and format tests in `tests/` cover the agent without a model |
 | `workflow`: activation pair, dispatch case | R after a rewrite | sdd-engineering | Positive and negative triggers |
 | `workflow`: three routing traces | P | — | Check the product's own instruction files |
 | `skills/unit-testing`, and `evals/` inside that skill | P | — | The skill is not shipped |
@@ -94,7 +94,8 @@ Groups: **R** reusable · **P** project-specific · **O** optional integration �
 
 **What follows for the agents:**
 - `spec-creator`, `implementation-planner`, `implementer` and `test-writer` get the `Skill` tool. The guard hook allows them only `engineering-standards:*` and `sdd-engineering:engineering-insights`. Copies, symlinks and cache paths were rejected: a second copy, or a path with a version.
-- `skills:` stays in the frontmatter. `spec-creator` and `implementation-planner`, which usually run with `--agent`, start with the step "load the listed skills with the Skill tool unless their text is already in your context".
+- `skills:` stays in the frontmatter of every agent that needs the same skills each time. `spec-creator`, which usually runs with `--agent`, starts with the step "load the listed skills with the Skill tool unless their text is already in your context".
+- `implementation-planner` has no `skills:` since the optimisation of §9: after `package.json` it loads with the Skill tool only the skills whose row in its routing table fits the project and the change, the same way in both modes.
 - Text that one agent always needs goes into its prompt instead of a separate file: the severity scale, the spec template, the routing table.
 - Reference files of skills: `run-plan` preflight finds the plugin folders with `claude plugin list --json` (`installPath`) and copies the files of the skills that the tasks name, and of those that implementer and test-writer preload, into `.run-plan/<NNN>/refs/`; with `--plugin-dir`, or without the `claude` command, this step is skipped with a message. Outside `run-plan` the agent works from `SKILL.md`, and the user may approve a read. READMEs show an optional allow rule.
 - `architecture-reviewer`, `plan-verifier` and `researcher` stay without `Skill`; the reviewer always runs as a subagent, where preloading works.
@@ -158,7 +159,7 @@ The agents get `Skill` already in the transfer commit, so the optimisation befor
 
 | Topic | Rule |
 |-------|------|
-| Spec, plan | `docs/specs/YYYY-MM-DD-<slug>.md` and `docs/plans/NNN-<slug>.md` (next free number); both are `draft` until the user approves them |
+| Spec, plan | `docs/specs/YYYY-MM-DD-<slug>.md` and `docs/plans/NNN-<slug>.md` (next free number), also when a request names another pattern or folder: only its slug is taken. Both are `draft` until the user approves them |
 | Run state and reports | `.run-plan/<NNN>/`: state, slices, logs, `summary.md`; ignores itself in git. Agent reports go to the chat |
 | Retro, insights | One row in `docs/retros/ledger.md`. Insights are appended only where an `INSIGHTS.md` exists; otherwise they are listed in the summary |
 | Project rules | `CLAUDE.md`, `AGENTS.md`, `README.md`, architecture docs, ADRs. None found → say so and use the general skills; layer findings are then at most WARNING |
@@ -175,6 +176,8 @@ The agents get `Skill` already in the transfer commit, so the optimisation befor
 | Not a git repository, or no commits | Preflight stops with `BLOCKED` and the reason |
 
 ## 9. Duplicated instructions (candidates for the one optimisation before the 1.0.0 tag)
+
+Row 1 was chosen and is done; the measurement is in [COST-BASELINE.md](COST-BASELINE.md). The other rows wait for a later version.
 
 | # | Topic | Repeated in |
 |---|-------|-------------|
@@ -237,7 +240,7 @@ P1–P5 ran on 2026-12-21 with Claude Code 2.1.333 on Windows, on four stub plug
 | P3 | Which `agent_type` does the hook get, and does the guard stop only our agents? | Hook that logs its input; `git stash` by two agents; two writes by `spec-creator` | **Pass.** `sdd-engineering:implementer` as a subagent; `sdd-engineering:spec-creator` with `--agent`, by scoped **and** by bare name. Our agents were blocked, `general-purpose` was not; the main session has no `agent_type` |
 | P4 | Can a subagent load another plugin's skill and read plugin files without a permission prompt? | `--permission-mode manual`, with `--plugin-dir` and with a copy installed from a git marketplace | **Half.** The skill loads. `Read` of its reference file and of the agent's own `${CLAUDE_PLUGIN_ROOT}` file is refused in both cases. Fallback in §4 |
 | P5 | Is `Agent(research-tools:researcher)` read as an agent name? | `--agent sdd-engineering:spec-creator`, guard only logging | **Pass.** `researcher` ran; `Explore` was refused: "Available agents: research-tools:researcher" |
-| P6 | Do evals load dependencies? By default only the tested plugin is loaded | `claude plugin eval ./plugins/sdd-engineering --runs 1 --ablation none --max-cost-usd 1`, all four folders under `plugins:` in `prompt.md` | Not run yet: needs the real plugins. If it fails, test with `--plugin-dir` sessions |
+| P6 | Do evals load dependencies? By default only the tested plugin is loaded | All four folders under `plugins:` in `prompt.md`, first with the target `./plugins/sdd-engineering`, then with `./plugins --eval-dir sdd-engineering/evals` (2026-12-22) | **Fail, then pass.** A folder outside the target is refused before anything runs: "resolves to … outside the containment root". With the parent folder as the target all four load: the main session loaded a skill of `engineering-standards`, the agents of both other plugins started, and the transcript of `architecture-reviewer` holds the text of its two preloaded skills (75 of 75 longer lines; two other skills, as a control, 0). $0.06 · 7 s |
 
 **Repeated on the real plugins** (2026-12-21, same version, main session on `haiku`, agents on `sonnet` from their frontmatter; a temporary NestJS repository whose folders are called `kitchen`, `hatch`, `pantry`, `window`):
 
@@ -273,7 +276,7 @@ What broke and was fixed, each repeated alone:
 - test-writer wrote a test with a heredoc, which the guard cannot check, and after that one refusal ran nothing. Test files now change only through Write and
   Edit, and a refused command is refused alone.
 
-P6 is not run: evals are not part of this step.
+P6 ran a day later, on the real plugins. The command it led to is in [CONTRIBUTING.md](../CONTRIBUTING.md#evals); the results of the evals are in [COST-BASELINE.md](COST-BASELINE.md).
 
 ## 13. Decisions
 

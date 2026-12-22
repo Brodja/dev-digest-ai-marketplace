@@ -1,0 +1,9 @@
+{
+  "name": "orders-api",
+  "version": "1.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "vitest run", "typecheck": "tsc --noEmit" },
+  "dependencies": { "fastify": "^5.2.0", "pg": "^8.13.0", "stripe": "^17.4.0", "zod": "^3.24.0" },
+  "devDependencies": { "typescript": "^5.7.0", "vitest": "^3.0.0" }
+}

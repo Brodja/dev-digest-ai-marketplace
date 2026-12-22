@@ -6,7 +6,7 @@ color: green
 tools: Read, Glob, Grep, Edit, Write, Bash, Skill
 skills:
   # Where code goes — needed by every task. Every other skill a task's Skills line names is loaded on demand
-  # (see "Skills" below); the implementation-planner preloads the whole set to plan with it.
+  # (see "Skills" below).
   - engineering-standards:onion-architecture
   - engineering-standards:frontend-architecture
 ---
