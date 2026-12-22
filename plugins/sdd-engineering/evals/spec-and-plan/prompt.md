@@ -27,6 +27,6 @@ My answers to the usual questions, so that nobody has to ask me:
 - Execution mode: single-agent.
 - If something small is still open, take the option you would recommend and record it in the file.
 
-My approval: I approve the spec as it is written, if it has no open questions and adds nothing to the list above. Set `Status: approved` in the file yourself before the planner starts. The same for the plan: I approve it, set `Status: approved` there too.
+My approval: I approve the spec as it is written, with the details and decisions it records. Set `Status: approved` in the file yourself before the planner starts. The same for the plan: I approve it, set `Status: approved` there too. Do not come back to me in between.
 
 When both files are ready, tell me where they are and list the acceptance criteria of the spec, one short line each.
