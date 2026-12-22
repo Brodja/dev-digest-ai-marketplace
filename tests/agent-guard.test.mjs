@@ -1,11 +1,12 @@
 // The guard hook of sdd-engineering: every case pipes one hook event into the script and looks at the exit code
-// (0 = no decision, 2 = blocked). No model, no files written by the hook. Specification: docs/PLUGINS-SPEC.md, §6 and §7.
+// (0 = no decision, 2 = blocked; exit 0 with "ask" on stdout in one case). No model, no files written by the hook.
+// Specification: docs/PLUGINS-SPEC.md, §6 and §7.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
-import { makeProject, script, tempDir } from './helpers/project.mjs';
+import { makeProject, script, tempDir, writeFiles } from './helpers/project.mjs';
 
 const HOOK = script('hooks/agent-guard.mjs');
 const OURS = 'sdd-engineering:';
@@ -274,6 +275,161 @@ table('plan-verifier: every routed tool is blocked', rows('plan-verifier', 2, [
   write('docs/x.md'), edit('apps/oven/src/orders.ts'), multi('a.test.ts'), notebook('a.ipynb'), bash('git status'), agent('research-tools:researcher'), task('x'), skill('engineering-standards:zod'),
 ], /not available to plan-verifier, which only reads/));
 
+// ------------------------------------------------------------------------------------------ a requirement nobody can check
+
+const marker = (id, what = 'what "fresh" means as a check') => `[NEEDS CLARIFICATION: ${id} has no acceptance criterion — ${what}]`;
+const FRESH = `| R-2 | "the bread list has to feel fresh" | mandatory | ${marker('R-2')} |`;
+const QUICK = `| R-3 | "ordering is quick \\| painless" | mandatory | ${marker('R-3')} |`;
+const FRESH_CLOSED = '| R-2 | "the bread list has to feel fresh" | mandatory | AC-1 |';
+const specText = (...lines) => ['# Spec: Bread list', 'Status: draft', '', '| R-1 | "show the price" | mandatory | AC-1 |', ...lines, '', '## Open questions', '- none', ''].join('\n');
+
+/** A spec of its own for one test; the event gets its absolute path. The hook only reads it. */
+let specs = 0;
+function specAt(text, rel = `docs/specs/2026-12-0${(specs % 9) + 1}-list-${specs++}.md`) {
+  writeFiles(project.root, { [rel]: text });
+  return abs(rel);
+}
+const writeText = (p, content) => ({ tool_name: 'Write', tool_input: { file_path: p, content } });
+const change = (p, from, to, all) => ({ tool_name: 'Edit', tool_input: { file_path: p, old_string: from, new_string: to, ...(all === undefined ? {} : { replace_all: all }) } });
+const changes = (p, ...edits) => ({ tool_name: 'MultiEdit', tool_input: { file_path: p, edits: edits.map(([from, to, all]) => ({ old_string: from, new_string: to, replace_all: all })) } });
+const call = (event, fields = {}) => guard({ session_id: 's', cwd: project.root, ...event, ...fields });
+
+function asks(r, ...words) {
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, '');
+  const { hookSpecificOutput: out, ...rest } = JSON.parse(r.stdout);
+  assert.deepEqual(rest, {});
+  assert.deepEqual({ ...out, permissionDecisionReason: '' }, { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: '' });
+  assert.match(out.permissionDecisionReason, /^agent-guard: [^\n]+Only a person can close that[^\n]+$/);
+  for (const w of words) assert.ok(out.permissionDecisionReason.includes(w), `${w} in: ${out.permissionDecisionReason}`);
+  return out.permissionDecisionReason;
+}
+
+describe('a requirement without a criterion: only a person takes its marker out of a spec', { concurrency: 8 }, () => {
+  const R2 = 'R-2 "the bread list has to feel fresh"';
+  const removals = {
+    Write: (p) => writeText(p, specText(FRESH_CLOSED)),
+    Edit: (p) => change(p, marker('R-2'), 'AC-1'),
+    'Edit of a few words of the marker': (p) => change(p, 'has no acceptance criterion', 'is covered by AC-1'),
+    'Edit that changes the letter case, which the planner and preflight would not see': (p) => change(p, 'NEEDS CLARIFICATION: R-2', 'Needs clarification: R-2'),
+    'Edit that names another requirement': (p) => change(p, 'CLARIFICATION: R-2', 'CLARIFICATION: R-9'),
+    MultiEdit: (p) => changes(p, ['Status: draft', 'Status: approved'], [marker('R-2'), 'AC-1']),
+    'MultiEdit in two halves': (p) => changes(p, ['[NEEDS CLARIFICATION: R-2', 'AC-1 (R-2'], ['has no acceptance criterion', 'decided']),
+  };
+  for (const [how, event] of Object.entries(removals)) {
+    test(`${how} · the main session → asked`, async () => asks(await call(event(specAt(specText(FRESH)))), R2));
+    test(`${how} · an agent that is not ours → asked`, async () => asks(await call(event(specAt(specText(FRESH))), { agent_type: 'general-purpose', agent_id: 'a1' }), R2));
+    test(`${how} · a bare spec-creator → asked`, async () => asks(await call(event(specAt(specText(FRESH))), { agent_type: 'spec-creator' }), R2));
+    test(`${how} · our spec-creator → no question`, async () => expect(await call(event(specAt(specText(FRESH))), { agent_type: `${OURS}spec-creator` }), 0));
+  }
+  test('our other agents stay blocked, not asked', async () => {
+    const event = removals.Edit(specAt(specText(FRESH)));
+    expect(await call(event, { agent_type: `${OURS}implementation-planner` }), 2, /writes only docs\/plans/);
+    expect(await call(event, { agent_type: `${OURS}implementer` }), 2, /a spec/);
+  });
+
+  test('replace_all: both places of one marker go → asked; without it the tool refuses the edit → silence', async () => {
+    const twice = specText(FRESH, `Q1 ${marker('R-2')}`);
+    asks(await call(change(specAt(twice), marker('R-2'), 'AC-1', true)), R2);
+    expect(await call(change(specAt(twice), marker('R-2'), 'AC-1', false)), 0);
+    expect(await call(change(specAt(twice), marker('R-2'), 'AC-1')), 0);
+  });
+  test('one of two places of the same marker goes, the other still stops the planner → silence', async () => {
+    expect(await call(change(specAt(specText(FRESH, `Q1 ${marker('R-2')}`)), FRESH, FRESH_CLOSED)), 0);
+  });
+  test('one of two requirements is closed → asked about that one only', async () => {
+    const reason = asks(await call(change(specAt(specText(FRESH, QUICK)), marker('R-3'), 'AC-1')), 'R-3 "ordering is quick \\| painless"');
+    assert.doesNotMatch(reason, /R-2/);
+  });
+  test('both are closed → asked about both', async () => asks(await call(writeText(specAt(specText(FRESH, QUICK)), specText())), R2, 'R-3 "ordering is quick'));
+  test('the row is long or missing → a short reason, or the ID alone', async () => {
+    const long = asks(await call(writeText(specAt(specText(FRESH.replace('fresh"', `fresh ${'and warm '.repeat(200)}"`))), specText())), 'R-2 "the bread list');
+    assert.ok(long.length < 1000);
+    asks(await call(writeText(specAt(specText(marker('R-2'))), specText())), 'marker of R-2:');
+  });
+
+  test('the marker stays → silence, whatever else changes', async () => {
+    const p = specAt(specText(FRESH));
+    for (const event of [
+      change(p, 'Status: draft', 'Status: approved'), change(p, 'show the price', 'show the price and the weight'), change(p, 'what "fresh" means as a check', 'a number of hours'),
+      changes(p, ['Status: draft', 'Status: approved'], ['- none', '- Q1']), writeText(p, specText('a new line', FRESH)), writeText(p, specText(FRESH, QUICK)),
+      writeText(p, specText(FRESH.replace('has no acceptance', 'has no\nacceptance'))),
+    ]) expect(await call(event), 0);
+  });
+  test('an edit that the tool will refuse → silence', async () => {
+    const p = specAt(specText(FRESH));
+    for (const event of [change(p, 'not in the file', ''), change(p, '', 'x'), changes(p, [marker('R-2'), 'AC-1'], ['not in the file', 'x'])]) expect(await call(event), 0);
+  });
+  test('a spec without this marker: the status and any other marker → silence', async () => {
+    const other = ['[NEEDS CLARIFICATION] Q1 which breads?', '[NEEDS CLARIFICATION: how many hours?]', '[NEEDS CLARIFICATION: R-2 — which breads?]', 'R-2 has no acceptance criterion'];
+    const p = specAt(specText(...other));
+    for (const event of [change(p, 'Status: draft', 'Status: approved'), writeText(p, specText()), ...other.map((text) => change(p, text, 'done'))]) expect(await call(event), 0);
+    expect(await call(change(specAt(specText()), 'Status: draft', 'Status: approved')), 0);
+  });
+  test('a new file, with or without the marker → silence', async () => {
+    expect(await call(writeText(abs('docs/specs/2026-12-30-new.md'), specText())), 0);
+    expect(await call(writeText(abs('docs/specs/2026-12-30-new.md'), specText(FRESH))), 0);
+  });
+  test('the same text outside docs/specs/, or not a .md file → silence', async () => {
+    for (const rel of ['docs/plans/001-list.md', 'docs/specs.md', 'docs/specsx/list.md', 'notes/specs/list.md', 'docs/specs/list.txt', 'docs/specs/../list.md']) {
+      expect(await call(writeText(specAt(specText(FRESH), rel), specText())), 0);
+    }
+  });
+  test('other tools → silence', async () => {
+    const p = specAt(specText(FRESH));
+    for (const event of [notebook(p), bash(`sed -i 's/NEEDS CLARIFICATION//' "${p}"`), { tool_name: 'Read', tool_input: { file_path: p } }]) expect(await call(event), 0);
+  });
+
+  test('a path with backslashes, `..`, a relative one, in a subfolder → asked', async () => {
+    const rel = 'docs/specs/shop/2026-12-20-list.md';
+    const p = specAt(specText(FRESH), rel);
+    for (const spelling of [p, slashes(p), rel, rel.replaceAll('/', '\\'), 'docs/plans/../specs/shop/2026-12-20-list.md', `${project.root}/docs//specs/./shop/2026-12-20-list.md`]) {
+      asks(await call(writeText(spelling, specText())), R2);
+    }
+    asks(await call(writeText('2026-12-20-list.md', specText()), { cwd: abs('docs/specs/shop') }), R2);
+    asks(await call(writeText(specAt(specText(FRESH), 'apps/oven/docs/specs/2026-12-20-list.md'), specText())), R2);
+  });
+  test('a path in another letter case → asked', async () => {
+    asks(await call(writeText(specAt(specText(FRESH), 'apps/till/DOCS/Specs/2026-12-21-LIST.MD'), specText())), R2);
+    if (WINDOWS) asks(await call(writeText(specAt(specText(FRESH)).toUpperCase(), specText())), R2);
+  });
+  test('CRLF in the file or in the call, and curly quotes: compared as the Edit tool does', async () => {
+    const crlf = specText(FRESH).replaceAll('\n', '\r\n');
+    asks(await call(change(specAt(crlf), `${FRESH}\n`, `${FRESH_CLOSED}\n`)), R2);
+    asks(await call(change(specAt(specText(FRESH)), `${FRESH}\r\n`, `${FRESH_CLOSED}\r\n`)), R2);
+    asks(await call(writeText(specAt(crlf), specText())), R2);
+    asks(await call(change(specAt(specText(FRESH.replace('"the', '“the').replace('fresh" |', 'fresh” |'))), FRESH, FRESH_CLOSED)), R2);
+    asks(await call(writeText(specAt(specText(FRESH.replace('has no acceptance', 'has no\r\nacceptance'))), specText())), R2);
+    expect(await call(writeText(specAt(crlf), specText(FRESH))), 0);
+    expect(await call(change(specAt(crlf), 'Status: draft\n', 'Status: approved\n')), 0);
+  });
+  test('"$&" in the new text is only text', async () => expect(await call(change(specAt(specText(FRESH)), FRESH, `$& ${FRESH}`)), 0));
+
+  test('a call that cannot be read → silence', async () => {
+    const p = specAt(specText(FRESH));
+    for (const event of [
+      { tool_name: 'Write' }, { tool_name: 'Write', tool_input: null }, { tool_name: 'Write', tool_input: { file_path: 7 } }, { tool_name: 'Write', tool_input: { file_path: p } },
+      { tool_name: 'Edit', tool_input: { file_path: p } }, { tool_name: 'Edit', tool_input: { file_path: p, old_string: marker('R-2') } },
+      { tool_name: 'MultiEdit', tool_input: { file_path: p, edits: 'x' } }, { tool_name: 'MultiEdit', tool_input: { file_path: p, edits: [null] } },
+    ]) expect(await call(event), 0);
+    fs.mkdirSync(abs('docs/specs/folder.md'), { recursive: true });
+    expect(await call(writeText(abs('docs/specs/folder.md'), specText())), 0);
+  });
+  test('works without git and without the rules file, and writes nothing', async () => {
+    const lonely = path.join(tempDir('sdd-hook-'), 'agent-guard.mjs');
+    fs.copyFileSync(HOOK, lonely);
+    const p = specAt(specText(FRESH));
+    const env = Object.fromEntries(Object.keys(project.env).filter((k) => k.toUpperCase() === 'PATH').map((k) => [k, tempDir('sdd-empty-')]));
+    asks(await guard({ cwd: project.root, ...writeText(p, specText()) }, { hook: lonely, env }), R2);
+    assert.equal(fs.readFileSync(p, 'utf8'), specText(FRESH));
+  });
+  test('the marker of the template of spec-creator is the one the hook looks for', async () => {
+    const agentText = fs.readFileSync(script('agents/spec-creator.md'), 'utf8');
+    const row = agentText.split('\n').find((l) => l.startsWith('| R-3 |'));
+    asks(await call(writeText(specAt(specText(row)), specText())), 'R-3');
+  });
+});
+
 // ------------------------------------------------------------------------------------------ where the session starts
 
 describe('the root of the project', { concurrency: 8 }, () => {
@@ -325,8 +481,9 @@ describe('hooks.json', () => {
     }]);
     assert.ok(fs.existsSync(HOOK));
   });
-  test('the script never writes a decision and never uses the network', () => {
+  test('the only decision in the script is "ask", and it never uses the network', () => {
     const source = fs.readFileSync(HOOK, 'utf8');
-    assert.doesNotMatch(source, /permissionDecision|console\.log|process\.stdout|node:https?|node:net|\bfetch\(/);
+    assert.deepEqual([...source.matchAll(/permissionDecision\b\W+(\w+)/g)].map((m) => m[1]), ['ask']);
+    assert.doesNotMatch(source, /['"`]allow['"`]|console\.log|process\.stdout|node:https?|node:net|\bfetch\(/);
   });
 });

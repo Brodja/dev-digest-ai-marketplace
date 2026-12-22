@@ -150,11 +150,29 @@ The agents get `Skill` already in the transfer commit, so the optimisation befor
 | The user's main session | absent | Exit 0, no output |
 | Built-in agents, the project's own agents, other plugins | anything else, **including a bare `implementer`** | Exit 0, no output |
 | Our agents, as subagents or with `--agent` (P3) | exactly `sdd-engineering:<name>`, name in §6 | Apply the role; a violation is exit 2 with the reason |
+| Since 1.1.0, anybody of the first two rows who takes the marker of an uncovered requirement out of a spec | absent, or anything else | `permissionDecision: "ask"` with the reason, exit 0. The only exception to "exit 0, no output"; rules below |
 | Unreadable input, or an error before the caller is known | — | Exit 0: a bug in our hook must not block somebody else's work |
 | An error after the caller is known to be ours | — | Exit 2: our agents fail closed |
 
-- The hook only blocks. It never returns `allow`, so it cannot widen permissions. Cost: one short `node` start per matched call in every session where the plugin is enabled. READMEs recommend project scope.
+- The hook blocks or, in that one case, asks. It never returns `allow`, so it cannot widen permissions. Cost: one short `node` start per matched call in every session where the plugin is enabled. READMEs recommend project scope.
 - Known limit: if `node` cannot be started, Claude Code treats it as a non-blocking error and the guard is off. The README lists Node 20+ as required. The exec form worked in the probes on Windows. It is a guardrail against mistakes, not a sandbox.
+
+**The question about an uncovered requirement (1.1.0).** `[NEEDS CLARIFICATION: R-n has no acceptance criterion` is a question that only a person can close, and it is
+all that stops the planner and `preflight`. The rule in the prompt of `spec-creator` does not bind the main session, which removed the marker itself in evals
+([COST-BASELINE.md](COST-BASELINE.md#sdd-engineering-110)).
+
+- **When:** Write, Edit or MultiEdit of a `.md` file in a `docs/specs/` folder, the file has the marker of `R-n` before the call and no marker of `R-n` after it. The
+  hook compares the two contents, not the text of the call; each `R-n` counts for itself. A new file, a marker that stays, any other `[NEEDS CLARIFICATION` and a
+  change of `Status` alone give no output.
+- **Who:** every caller except `sdd-engineering:spec-creator`. Our other agents may not write specs at all and are blocked as before.
+- **What the reason says:** which requirement, in the user's words, that only a person can close it, and what to do after a refusal.
+- **Without a person** (`claude -p`) Claude Code refuses the call and gives Claude the reason (*documented and probed*), also when `Edit` is allowed by a rule or by
+  `acceptEdits`.
+- **Cost:** a file is read only for a path in `docs/specs/`; no git, no other module. An error is silent, like every error for a caller that is not ours.
+- **Limits:** a shell command that changes, moves or deletes the file goes around it, and so does a copy of the spec without the marker under a new name. The hook
+  cannot see whether a person really gave an answer: it only makes sure that a person is asked. What `spec-creator` removes on the word of a caller is a matter of its prompt.
+- **`Status` is not guarded.** A session can set `approved` while the marker is still there, as one eval run did for a moment. The planner and `preflight` refuse such a
+  spec, so nothing follows from it.
 
 ## 8. Behaviour in another project
 
@@ -311,7 +329,7 @@ preloading were checked by P1 and P2.
 
 ## 15. sdd-engineering 1.1.0
 
-One rule in `agents/spec-creator.md`. The other three plugins stay at 1.0.0: their ranges are resolved through the tags of the whole repository, so a new version of
+One rule in `agents/spec-creator.md`, and one question in the guard hook that keeps the main session to it. The other three plugins stay at 1.0.0: their ranges are resolved through the tags of the whole repository, so a new version of
 one of them would also reach the users of `stable`.
 
 | Topic | Rule |
@@ -322,13 +340,15 @@ one of them would also reach the users of `stable`.
 | The measure | The number or the visible result comes from the user's words. A meaning that the agent, or the session that briefs it, chose for a vague requirement does not count, also when it is logged as a decision |
 | Not covered | The user gave the measure → the AC is written. Otherwise the agent asks. No answer → `[NEEDS CLARIFICATION: R-n has no acceptance criterion — …]`, and the spec stays `draft`, also when it was approved in advance. The reply names the requirement and what is needed |
 | Way out | Only the user drops a requirement (→ *Non-goals*) or makes it optional; *Clarifications* records it |
+| Somebody else closes it | When anybody but `spec-creator` takes the marker out of the spec, the guard hook asks the person first ([§7](#7-guard-hook)) |
 
 **Not changed, and covered by `tests/sdd-agents.test.mjs`:**
 
 - `implementation-planner` (Step 0) and `preflight` already refuse every `[NEEDS CLARIFICATION`, so the new marker stops both, even in a spec that somebody set to `approved`.
 - No script reads the table: IDs `R-n` are for people. Plans, slices and the matrix cite AC, NFR, C and U as before.
 - A spec of 1.0.0, without the table, is planned and run as before. A revision adds the table for the requirements of that revision only.
-- The description, tools, model and skills of the agent, and the guard hook, are the same.
+- The description, tools, model and skills of the agent are the same, and so are the paths and commands that the guard hook lets our agents use.
 
-**Limit:** the rule is text in a prompt. What is enforced by code is the marker: `preflight` stops a run while it is in the spec. Evals:
+**Limit:** the rule is text in a prompt. Code enforces two things: `preflight` stops a run while the marker is in the spec, and the hook asks a person before a file
+tool takes it out. Whether a criterion really checks its requirement, no code can tell. Evals:
 `every-requirement-has-a-criterion` and `untestable-requirement-blocks-the-spec`; results in [COST-BASELINE.md](COST-BASELINE.md#sdd-engineering-110).

@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
   - A mandatory requirement that nothing in your request makes checkable becomes a question. Without an answer the spec holds
     `[NEEDS CLARIFICATION: R-n has no acceptance criterion — …]` and stays `draft`, also when you approved it in advance or asked the agent to decide
     the rest itself. The reply names the requirement and what is needed from you: the missing measure, or your word that it is dropped or optional.
+- Guard hook: before anybody but `spec-creator` takes the marker of such a requirement out of a spec with Write, Edit or MultiEdit, Claude Code asks you and
+  names the requirement. In `claude -p`, where nobody can answer, the change is refused. This is the only case in which the hook reacts to your own session; a change
+  through the shell goes around it.
 - Evals `every-requirement-has-a-criterion` and `untestable-requirement-blocks-the-spec`.
 
 Nothing to migrate: specs of 1.0.0 have no such section and are planned and run as before. The planner, `run-plan` and the dependencies did not change.
