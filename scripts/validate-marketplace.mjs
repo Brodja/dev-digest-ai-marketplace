@@ -70,6 +70,10 @@ const LEFTOVER = /(^|\/)(node_modules|results|[^/]+-workspace)\/|\.log$/;
 const NOTICES = 'THIRD_PARTY_NOTICES.md'; // in the plugin that contains the external skills: only that folder is installed
 const PLUGIN_DOCS = new Set(['README.md', 'CHANGELOG.md', 'COMPATIBILITY.md', NOTICES, '.claude-plugin/plugin.json']);
 
+// The stable channel: the branch and the name of its catalog. A user cannot have two marketplaces with one name.
+export const STABLE_BRANCH = 'stable';
+export const stableName = (name) => (name.endsWith('-stable') ? name : `${name}-stable`);
+
 // ------------------------------------------------------------------------------------------ versions
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
@@ -252,7 +256,7 @@ export function validate(root) {
   const catalog = json(catalogFile, 1);
   if (!catalog) return problems;
   const entries = Array.isArray(catalog.plugins) ? catalog.plugins : [];
-  const marketplace = String(catalog.name ?? '').replace(/-stable$/, ''); // the stable branch only adds this suffix
+  const marketplace = String(catalog.name ?? '').replace(/-stable$/, ''); // see stableName
   const plugins = new Map();
   for (const entry of entries) {
     const at = lineOf(catalogFile, `"${entry.name}"`);

@@ -2,7 +2,7 @@
 
 A read-only agent that reviews the added lines of a change set: direction of dependencies, contracts, coupling, library types that leak across a boundary, and the rules in your own architecture documents.
 
-> **Status: in development, not released.** The agent is here and can be tried from a clone of the repository; there is no version tag yet. Three evals are in `evals/`. [How to run them](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/CONTRIBUTING.md#evals).
+> **Status: released.** Versions and what changed in each: [CHANGELOG.md](CHANGELOG.md). Three evals are in `evals/`. [How to run them](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/CONTRIBUTING.md#evals).
 
 ## What it does
 
@@ -21,14 +21,14 @@ Without architecture documents it says so, uses the general rules, and reports f
 
 ## Install
 
-After the release:
-
 ```bash
 claude plugin marketplace add Brodja/dev-digest-ai-marketplace
 claude plugin install architecture-review@dev-digest-ai-marketplace --scope project
 ```
 
-Before the release, from a clone, load both plugins:
+The stable channel offers a release that has proved itself, not always the latest: [how to use it](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/docs/RELEASES.md#stable-channel).
+
+To try the plugin from a clone of the repository, load it together with its dependency:
 
 ```bash
 claude --plugin-dir ./plugins/engineering-standards --plugin-dir ./plugins/architecture-review

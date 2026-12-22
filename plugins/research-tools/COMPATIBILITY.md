@@ -2,9 +2,9 @@
 
 | Requirement | Value |
 |-------------|-------|
-| Claude Code | Checked with 2.1.333. The minimum version is not established yet |
+| Claude Code | Checked with 2.1.333. The minimum version was not established |
 | Node.js | Not needed |
-| Operating system | Checked on Windows 11. macOS and Linux are not checked yet |
+| Operating system | Checked on Windows 11. macOS and Linux were not checked |
 | Dependencies | None |
 
 ## What was checked

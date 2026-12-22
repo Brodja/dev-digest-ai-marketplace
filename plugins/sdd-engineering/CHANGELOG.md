@@ -2,7 +2,7 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [SemVer](https://semver.org/).
 
-## 1.0.0 — unreleased
+## 1.0.0 — 2026-12-22
 
 ### Added
 
@@ -12,8 +12,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
   explicitly want without a spec do not start it.
 - File names are always `docs/specs/YYYY-MM-DD-<slug>.md` and `docs/plans/NNN-<slug>.md`. When a request names another pattern or folder, the agents take only
   the slug and say so.
-- `implementation-planner` reads `package.json` first and loads only the skills your project needs, instead of nine for every project. A spec and a plan for a
-  small endpoint cost about 10% less, a refused draft about half.
+- `implementation-planner` reads `package.json` first and loads only the skills your project needs.
 - Agents `implementer`, `test-writer` and `plan-verifier`, started by `run-plan`.
 - Skill `/sdd-engineering:run-plan`: preflight, baseline, implementation, tests, the review of `architecture-review` in parallel with plan-verifier, a checkpoint,
   at most two fix rounds, `summary.md`. Starts only when you type it.
@@ -24,5 +23,5 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 - Scripts for a project with one package or with npm, yarn or pnpm workspaces; Vitest and Jest failure by failure, other runners by exit code.
 - Evals: a feature request starts the spec, a question about code starts nothing, a small change without a spec is just made, a draft spec is refused,
   and a fixed scenario for quality and cost.
-- `workflow-retro` knows the prices of Opus 5.6 and Sonnet 5.6 (checked on 2026-12-22).
+- `workflow-retro` estimates cost by the list prices of 2026-12-22, Opus 5.6 and Sonnet 5.6 included.
 - Dependencies `engineering-standards`, `research-tools` and `architecture-review`, all ^1.0.0.

@@ -1,6 +1,7 @@
 name: pages
 
-# Publishes the catalog site after every push to main. The build is the one of site.yml.
+# Publishes the catalog site after every push to main, and after a release tag, when pages-on-tag.yml starts it.
+# The build is the one of site.yml.
 # Needs Settings → Pages → Source: "GitHub Actions".
 on:
   push:

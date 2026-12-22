@@ -67,10 +67,10 @@ flowchart TD
 
 1. `engineering-standards` and `research-tools`, in any order. 2. `architecture-review`. 3. `sdd-engineering`.
 
-`sdd-engineering` first goes through transfer without optimisation (baseline) → one optimisation → quality gate. For each plugin: merge to `main` → validators green → clean tree → `claude plugin tag --push` from the plugin folder (creates `<plugin>--v1.0.0`).
+`node scripts/release.mjs` prints this order with the state of every plugin, and `node scripts/release.mjs <plugin> --push` refuses a plugin whose dependencies have no tag yet. The steps are in [RELEASES.md](RELEASES.md#release-order).
 Then install `sdd-engineering` into a clean project; `claude plugin list --json` must show no `dependency-unsatisfied`, `range-conflict` or `no-matching-tag`.
 
 - **Why this order:** without a matching tag the current copy is used silently, so an early `sdd-engineering` would look fine and be unpinned.
 - **1.1.0:** one new rule in `spec-creator`; release `sdd-engineering` only. Ranges resolve to the highest matching tag in the whole repository, not in the branch, so a `1.1.0`
-  of a dependency would also reach users of the stable catalog. If a dependency must change, pin exact versions on `stable` first.
+  of a dependency also reaches users of the stable catalog (checked on 2026-12-22). If a dependency must change, test it with the release that `stable` holds first.
 - **Going back to stable:** uninstall the latest copy first. When two enabled plugins share a name, the hooks of one are switched off.
