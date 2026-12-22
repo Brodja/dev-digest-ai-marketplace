@@ -11,6 +11,9 @@ A marketplace of Claude Code plugins for spec-driven development. **Status: in d
 
 "Contents ready" means that you can try the plugin from a clone, as shown [below](#work-on-the-plugins). The components are extracted from the [DevDigest](https://github.com/Brodja/dev-digest) project and made independent of it.
 
+**Catalog:** <https://brodja.github.io/dev-digest-ai-marketplace/>. There you can search every plugin, skill, agent and hook, read their documents, check
+the dependencies and copy the install commands. The site goes live after the first deployment from `main` ([how it works](docs/SITE-SPEC.md)).
+
 ## Install
 
 After the first release:
@@ -35,6 +38,21 @@ claude --plugin-dir ./plugins
 
 The last command starts a session with all four plugins loaded from this folder.
 
+## Work on the catalog site
+
+The site in `site/` needs Node.js 22.22 or 24.15 or later. Its data is generated from the plugins and is not committed:
+
+```bash
+npm run build:index             # site/public/index.json, releases.json, stats.json and bodies/
+npm --prefix site ci
+npm --prefix site run dev       # development server, http://localhost:5173
+npm --prefix site test
+npm --prefix site run build     # site/dist/
+npm --prefix site run preview   # serves site/dist/, http://localhost:4173
+```
+
+Run `npm run build:index` again after you change a plugin. The pages and the search are described in [docs/SITE-SPEC.md](docs/SITE-SPEC.md).
+
 ## Documents
 
 | Document | What it answers |
@@ -45,8 +63,9 @@ The last command starts a session with all four plugins loaded from this folder.
 | [docs/SECURITY.md](docs/SECURITY.md) | What is not allowed, and what to do after a dangerous release |
 | [docs/PLUGINS-SPEC.md](docs/PLUGINS-SPEC.md) | What goes into each plugin and why |
 | [docs/DEPENDENCY-GRAPH.md](docs/DEPENDENCY-GRAPH.md) | Who depends on whom, and the release order |
+| [docs/SITE-SPEC.md](docs/SITE-SPEC.md) | What the catalog site shows, where its data comes from, and what is left for later |
 
-Planned, not here yet: a catalog site with its specification, a cost baseline, release scripts, the `stable` channel.
+Planned, not here yet: a cost baseline, release scripts, the `stable` channel.
 
 ## Licence
 

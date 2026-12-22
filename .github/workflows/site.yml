@@ -1,0 +1,40 @@
+name: site
+
+# The catalog site is checked in a job of its own, so that its result shows apart from the marketplace checks of validate.yml.
+# No deploy here: pages.yml publishes after a push to main.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  site-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # build-index reads the release tags
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - name: Build the index
+        run: npm run build:index
+
+      - name: Install the site
+        run: npm --prefix site ci
+
+      - name: Type check
+        run: npm --prefix site run typecheck
+
+      - name: Site tests
+        run: npm --prefix site test
+
+      - name: Build the site
+        run: npm --prefix site run build

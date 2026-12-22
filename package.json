@@ -1,14 +1,16 @@
 {
   "name": "dev-digest-ai-marketplace",
   "private": true,
-  "description": "Checks for the plugin marketplace",
+  "description": "Checks and catalog data for the plugin marketplace",
   "license": "MIT",
+  "repository": "https://github.com/Brodja/dev-digest-ai-marketplace",
   "type": "module",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
     "test": "node --test",
-    "validate": "node scripts/validate-marketplace.mjs"
+    "validate": "node scripts/validate-marketplace.mjs",
+    "build:index": "node scripts/build-index.mjs"
   }
 }

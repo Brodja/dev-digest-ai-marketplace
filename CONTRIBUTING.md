@@ -14,6 +14,8 @@ Everything you need to prepare a pull request is on this page. If something is m
 | `plugins/<name>/evals/<case>/` | Behaviour tests for `claude plugin eval` |
 | `plugins/<name>/README.md`, `CHANGELOG.md`, `COMPATIBILITY.md` | Required documents of every plugin |
 | `scripts/validate-marketplace.mjs` | Our checks on top of `claude plugin validate` |
+| `scripts/build-index.mjs` | Builds the data of the catalog site from the files above |
+| `site/` | The catalog site: React, TypeScript, Vite; every interface text in `site/src/i18n/en.ts` |
 | `tests/` | Tests of the repository scripts; they are not installed with a plugin |
 | `plugins/<name>/THIRD_PARTY_NOTICES.md` | Source, licence and our changes for every external skill of this plugin |
 | `docs/` | Rules and design; start with [PLUGIN-GUIDELINES.md](docs/PLUGIN-GUIDELINES.md) |
@@ -82,7 +84,8 @@ claude plugin validate ./plugins/<name> --strict # every plugin you touched
 claude --plugin-dir ./plugins                    # a session with your version of the plugins
 ```
 
-CI runs the first four for every pull request. A problem of `npm run validate` looks like this:
+CI runs the first four for every pull request in `validate`, and builds the catalog site in a separate job, `site-build`. A problem of
+`npm run validate` looks like this:
 
 ```text
 file:line — what is wrong — how to fix it [check number]
@@ -90,6 +93,29 @@ file:line — what is wrong — how to fix it [check number]
 
 The numbers are explained in [PLUGINS-SPEC.md](docs/PLUGINS-SPEC.md#11-our-validator). When you add a rule to the validator, add one valid and one
 broken example to `tests/validate-marketplace.test.mjs`.
+
+## The catalog site
+
+The site shows what the repository holds; nobody edits its data by hand. Rules: [SITE-SPEC.md](docs/SITE-SPEC.md).
+
+| Rebuilt by itself after a merge to `main` | Needs a person |
+|-------------------------------------------|----------------|
+| Plugins, versions, owners, licences, keywords and dependencies from `plugin.json` | A plugin missing from `marketplace.json` is missing from the site too |
+| Skills, agents, commands and `hooks/hooks.json` in their default folders, with their frontmatter | Components in other folders, or listed only in `plugin.json`, are not indexed yet |
+| README, `COMPATIBILITY.md` and `CHANGELOG.md`, rendered | A changelog section is read only when its heading starts with the version: `## 1.1.0 — 2026-12-30` |
+| "Released" once the tag `<name>--v<version>` exists | A tag pushed without a commit to `main` appears after the next push to `main`, or a manual run of `pages.yml` |
+| Search index, counts and the What's new feed | Interface texts: `site/src/i18n/en.ts`; the plugin table in the root README and `CODEOWNERS` |
+
+Generated files (`site/public/*.json`, `site/public/bodies/`) and `site/dist/` are not committed. To see a change of a plugin on the site
+before you open the pull request:
+
+```bash
+npm run build:index
+npm --prefix site run dev
+```
+
+When you change the site itself, run `npm --prefix site run typecheck`, `npm --prefix site test` and `npm --prefix site run build`. Keep every text
+of the interface in `en.ts`, and pass every Markdown through `site/src/lib/markdown.ts`: it is the only place that sanitises it.
 
 ## Pull request checklist
 
