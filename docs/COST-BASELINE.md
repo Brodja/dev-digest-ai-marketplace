@@ -125,6 +125,35 @@ One run per case and arm. **Δ** is what the plugin adds to the score. The colum
   hand-off, so it is not lost, and `preflight` only mentions it. It did not happen in the five plans before; watch it in the next measurement.
 - The planner as the main session (`claude --agent`) was not measured. There the text was loaded with the `Skill` tool before, too, so the same saving is expected.
 
+## Changes after the measurement
+
+All numbers above belong to the commits named there and stay as they are. After `0bbb925`, before the tag 1.0.0, this changed in `sdd-engineering`:
+
+- **File names.** `implementation-planner` always writes `docs/plans/NNN-<slug>.md` and `spec-creator` always `docs/specs/YYYY-MM-DD-<slug>.md`. When the brief
+  names another pattern or folder, they take only the slug and name the difference in the reply. The reason is run 6.
+- **`spec-creator`, description.** One more exception: a change that the user explicitly asks to make right away without a spec.
+- **New eval `user-declines-the-spec`.** A person asks for a small change and says that no spec is needed: `spec-creator` stays out and the change is made.
+- An outdated comment in the frontmatter of `implementer` was removed.
+
+Control runs on 2026-12-22, one per case, with the plugin only, all four at the same time:
+
+| Case | Score | Cost | Time |
+|------|-------|------|------|
+| `spec-and-plan` | 1.00 | $1.11 | 258 s |
+| `new-feature-starts-spec` | 1.00 | $0.32 | 46 s |
+| `code-question-stays-outside` | 1.00 | $0.07 | 11 s |
+| `user-declines-the-spec` | 1.00 | $0.05 | 5 s |
+
+`preflight` accepted the plan without a `block` line. The four runs cost $1.54, two checks of the new eval $0.06; with the experiment above, $18.67 in all.
+
+- **One run does not prove that the wrong name will not come back.** Before the change it happened in one of eight runs that wrote a plan, so one clean run was
+  likely anyway. The rule is text in a prompt: the guard hook checks the folder, not the name.
+- **What the run did show:** the main session asked `spec-creator` for `docs/specs/NNN-overdue-loans.md`. The agent took the slug, wrote
+  `2026-12-22-overdue-loans.md` and named the difference. `implementation-planner` got only a slug, so its half of the rule was not put to the test.
+- **The new eval also passes with the old description** (one run, $0.05). It protects the behaviour; it does not show that the new words changed it. All three of
+  its graders failed on a deliberately bad run.
+- **$1.11 is not a new measurement:** one run, next to three others. It lies between the runs after the optimisation ($1.02–1.06) and the baseline ($1.16–1.19).
+
 ## Prices
 
 USD per million tokens, checked on **2026-12-22** at <https://platform.claude.com/docs/en/about-claude/pricing>. The same numbers are in `prices.json` of

@@ -31,8 +31,8 @@ On 2026-12-22, with `claude plugin eval`, which loads the plugins from the folde
 
 | Check | Result |
 |-------|--------|
-| The four evals of this plugin | Passed. The fixed scenario passed 3 of 3 times after the last change of the planner |
-| `implementation-planner` as a subagent in a NestJS project with zod | Read `package.json`, then loaded `onion-architecture`, `zod` and `security` with the Skill tool, 3 of 3 times |
+| The five evals of this plugin | Passed. The fixed scenario passed 3 of 3 times with the planner that chooses its skills itself, and once after the last change of both agents |
+| `implementation-planner` as a subagent in a NestJS project with zod | Read `package.json`, then loaded `onion-architecture`, `zod` and `security` with the Skill tool, 4 of 4 times |
 | Every plan of the scenario | Accepted by the preflight of `run-plan` |
 
 Not checked: `implementation-planner` with `--agent` since it chooses its skills itself, macOS and Linux with real agents, yarn, a workspace with several

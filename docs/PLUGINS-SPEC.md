@@ -159,7 +159,7 @@ The agents get `Skill` already in the transfer commit, so the optimisation befor
 
 | Topic | Rule |
 |-------|------|
-| Spec, plan | `docs/specs/YYYY-MM-DD-<slug>.md` and `docs/plans/NNN-<slug>.md` (next free number); both are `draft` until the user approves them |
+| Spec, plan | `docs/specs/YYYY-MM-DD-<slug>.md` and `docs/plans/NNN-<slug>.md` (next free number), also when a request names another pattern or folder: only its slug is taken. Both are `draft` until the user approves them |
 | Run state and reports | `.run-plan/<NNN>/`: state, slices, logs, `summary.md`; ignores itself in git. Agent reports go to the chat |
 | Retro, insights | One row in `docs/retros/ledger.md`. Insights are appended only where an `INSIGHTS.md` exists; otherwise they are listed in the summary |
 | Project rules | `CLAUDE.md`, `AGENTS.md`, `README.md`, architecture docs, ADRs. None found → say so and use the general skills; layer findings are then at most WARNING |
