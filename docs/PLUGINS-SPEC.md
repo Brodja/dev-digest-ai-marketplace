@@ -1,10 +1,11 @@
-# Plugins spec — version 1.0.0
+# Plugins spec — version 1.0.0, and what 1.1.0 adds
 
 What each plugin contains, what we change while extracting it, and what the live probes showed. Written before any plugin code; accepted 2026-12-21. The components come from the DevDigest repository; its name and paths must not appear under `plugins/`. Install order and calls between plugins: [DEPENDENCY-GRAPH.md](DEPENDENCY-GRAPH.md).
 
 - **Product packages** below means DevDigest's own folders: `server`, `client`, `reviewer-core`, `mcp-server`, `agent-runner`, `e2e`.
 - **Order of work for 1.0.0:** transfer without optimisation → the commit used as the cost baseline → one optimisation from §9 → quality gate → tag 1.0.0. The transfer removes product details and fixes broken links, but does not shorten prompts.
-- **1.1.0 adds one rule and nothing else:** `spec-creator` does not finish a spec while a mandatory requirement has no acceptance criterion.
+- **1.1.0 adds one rule and nothing else:** `spec-creator` does not finish a spec while a mandatory requirement has no acceptance criterion. The rule, and what stays
+  as it was: [§15](#15-sdd-engineering-110). §1–§14 describe 1.0.0 and hold for 1.1.0 too.
 
 ## 1. Plugins
 
@@ -307,3 +308,27 @@ team marketplace instead of copies), [wshobson/agents](https://github.com/wshobs
 reference files), [PromptArmor](https://promptarmor.substack.com/p/hijacking-claude-code-via-injected) (a hook that approves its own commands; hence a guard that
 only blocks). Reports [#25834](https://github.com/anthropics/claude-code/issues/25834) and [#60477](https://github.com/anthropics/claude-code/issues/60477) on
 preloading were checked by P1 and P2.
+
+## 15. sdd-engineering 1.1.0
+
+One rule in `agents/spec-creator.md`. The other three plugins stay at 1.0.0: their ranges are resolved through the tags of the whole repository, so a new version of
+one of them would also reach the users of `stable`.
+
+| Topic | Rule |
+|-------|------|
+| Requirement | Each separate thing the user asks for gets an ID `R-1`, `R-2`, … and a row in the new section *Requirements coverage*: the user's words, `mandatory` or `optional`, the ACs that cover it |
+| Mandatory | Every requirement that the user did not call optional, desirable or nice to have |
+| Covered | An AC checks this very requirement and has a *Verify*. For a quality, an `NFR-n` with its *Verify* counts too. A criterion written only to fill the table does not |
+| The measure | The number or the visible result comes from the user's words. A meaning that the agent, or the session that briefs it, chose for a vague requirement does not count, also when it is logged as a decision |
+| Not covered | The user gave the measure → the AC is written. Otherwise the agent asks. No answer → `[NEEDS CLARIFICATION: R-n has no acceptance criterion — …]`, and the spec stays `draft`, also when it was approved in advance. The reply names the requirement and what is needed |
+| Way out | Only the user drops a requirement (→ *Non-goals*) or makes it optional; *Clarifications* records it |
+
+**Not changed, and covered by `tests/sdd-agents.test.mjs`:**
+
+- `implementation-planner` (Step 0) and `preflight` already refuse every `[NEEDS CLARIFICATION`, so the new marker stops both, even in a spec that somebody set to `approved`.
+- No script reads the table: IDs `R-n` are for people. Plans, slices and the matrix cite AC, NFR, C and U as before.
+- A spec of 1.0.0, without the table, is planned and run as before. A revision adds the table for the requirements of that revision only.
+- The description, tools, model and skills of the agent, and the guard hook, are the same.
+
+**Limit:** the rule is text in a prompt. What is enforced by code is the marker: `preflight` stops a run while it is in the spec. Evals:
+`every-requirement-has-a-criterion` and `untestable-requirement-blocks-the-spec`; results in [COST-BASELINE.md](COST-BASELINE.md#sdd-engineering-110).

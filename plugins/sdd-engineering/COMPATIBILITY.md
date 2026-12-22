@@ -35,6 +35,18 @@ of their frontmatter:
 | `implementation-planner` as a subagent in a NestJS project with zod | Read `package.json`, then loaded `onion-architecture`, `zod` and `security` with the Skill tool, 4 of 4 times |
 | Every plan of the scenario | Accepted by the preflight of `run-plan` |
 
+For 1.1.0 only `spec-creator` changed. Checked on 2026-12-22 in the same way, on 2.1.333, one run per case:
+
+| Check | Result |
+|-------|--------|
+| The seven evals of this plugin | Passed with the released text of the agent. Two earlier wordings of the new rule failed `untestable-requirement-blocks-the-spec` |
+| The same two new evals on 1.0.0 | Both failed, so they do check the new rule |
+| A spec with the new table, fully covered | Planned; the preflight of `run-plan` accepted the plan |
+| A spec with the new marker, set to `approved` by hand | Refused by the unchanged `implementation-planner` and by the preflight |
+| A spec of 1.0.0, without the table | Accepted by the preflight as before (test, no model) |
+
+Not checked for 1.1.0: the new rule with `claude --agent`, where the agent asks a real user, and with a user who answers, drops a requirement or makes it optional.
+
 Not checked: this version of `implementation-planner` with `claude --agent`, macOS and Linux with real agents, yarn, a workspace with several packages in a
 live run, multi-agent mode with real agents, integration tests, `run-plan` with `claude --plugin-dir` instead of an installation.
 

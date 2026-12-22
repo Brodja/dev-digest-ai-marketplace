@@ -154,6 +154,46 @@ Control runs on 2026-12-22, one per case, with the plugin only, all four at the 
   its graders failed on a deliberately bad run.
 - **$1.11 is not a new measurement:** one run, next to three others. It lies between the runs after the optimisation ($1.02–1.06) and the baseline ($1.16–1.19).
 
+## sdd-engineering 1.1.0
+
+Version 1.1.0 adds one rule to `spec-creator`: a spec is not finished while a mandatory requirement has no acceptance criterion
+([§15 of the spec](PLUGINS-SPEC.md#15-sdd-engineering-110)). The numbers of 1.0.0 above stay as they are. Everything here is from 2026-12-22, Claude Code 2.1.333,
+with the plugin only.
+
+**The control run of `spec-and-plan`,** one run beside the 1.0.0 numbers:
+
+| | 1.0.0, median of 3 (range) | 1.0.0, control run | 1.1.0, control run |
+|---|---|---|---|
+| Cost | $1.06 (1.02–1.06) | $1.11 | $1.02 |
+| Time | 244 s (241–260) | 258 s | 238 s |
+| `spec-creator` | $0.40 (0.37–0.41) | | $0.39 |
+| `implementation-planner` | $0.54 (0.50–0.57) | | $0.51 |
+| Main session | $0.12 (0.11–0.12) | | $0.12 |
+| Score, `preflight` | 1.00, no `block` line | 1.00, no `block` line | 1.00, no `block` line |
+
+One run is not a measurement: it says neither that 1.1.0 is cheaper nor that the new section is free.
+
+**The evals,** one run per cell:
+
+| Case | 1.0.0 | 1.1.0 |
+|------|-------|-------|
+| `every-requirement-has-a-criterion` (new) | **0.29**, $0.53 | 1.00, $0.47 |
+| `untestable-requirement-blocks-the-spec` (new) | **0.50**, $1.00: the spec was approved and a plan written | 1.00, $0.62 |
+| `new-feature-starts-spec` | 1.00, $0.31 | 1.00, $0.49 |
+| `draft-spec-is-refused` | 1.00, $0.13 (above) | 1.00, $0.17 |
+| `code-question-stays-outside` | 1.00, $0.07 (above) | 1.00, $0.07 |
+| `user-declines-the-spec` | 1.00, $0.05 (above) | 1.00, $0.05 |
+
+- **The negative case failed twice before it passed.** With the first wording ($1.07, 0.50) the main session told the agent to turn the vague requirement into a
+  testable one, and the agent chose a number itself. With the second ($0.77, stopped when the result was certain) the agent kept the marker, and the main session
+  replaced it with a decision of its own. Both times the rule was changed, never the case. One green run shows that the rule can hold, not how often it does.
+- The first wording had also passed the positive case (1.00, $0.58).
+- **`new-feature-starts-spec` cost more, for a reason we did not separate.** On 1.1.0 the main session asked for a written draft, and the agent wrote one with its
+  open questions; on 1.0.0 it passed on the request as it was, and the agent only asked. The briefs differ, so this pair does not show what the rule costs.
+- Every grader of the two new cases was seen to fail on a deliberately bad run.
+
+All runs for 1.1.0 together cost $7.54: the table above, the control run, the earlier wordings, and $0.39 for a stand-in agent, spoilt runs and a probe.
+
 ## Prices
 
 USD per million tokens, checked on **2026-12-22** at <https://platform.claude.com/docs/en/about-claude/pricing>. The same numbers are in `prices.json` of

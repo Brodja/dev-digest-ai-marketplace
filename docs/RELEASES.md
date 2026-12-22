@@ -77,6 +77,25 @@ Three separate steps; skipping one looks like "the update does not work".
 `claude plugin update` with the full name also does step 1, unless the catalog was refreshed less than 30 seconds ago. Auto-update is off by default for this
 marketplace; a user turns it on under `/plugin` → Marketplaces. It starts up to ten minutes after the first message of a session, and step 3 is still needed.
 
+### Example: from 1.0.0 to 1.1.0
+
+`sdd-engineering` 1.1.0 adds one rule: `spec-creator` does not finish a spec while a mandatory requirement has no acceptance criterion
+([changelog](../plugins/sdd-engineering/CHANGELOG.md)). The other three plugins stay at 1.0.0. After its tag is on origin, in a project with the default channel:
+
+```bash
+claude plugin marketplace update dev-digest-ai-marketplace
+claude plugin update sdd-engineering@dev-digest-ai-marketplace --scope project
+claude plugin list --json    # sdd-engineering 1.1.0, the three others 1.0.0, no entry has "errors"
+```
+
+Then run `/reload-plugins`, or start a new session.
+
+- **Nothing to migrate.** Specs and plans written with 1.0.0 are planned and run as before, although they have no table *Requirements coverage*.
+- **What a user notices:** a new spec has that table, and an approval given in advance does not cover a mandatory requirement that nobody can check. Then the
+  spec stays `draft`, and the answer says which requirement it is and what is missing.
+- **Users of `stable`** keep 1.0.0 until the maintainer [moves the channel](#move-the-channel).
+- **Back to 1.0.0:** [the steps below](#going-back-to-100), while `stable` holds it. A spec with the new table also works there: 1.0.0 reads the same marker.
+
 ## Stable channel
 
 The default channel, `main`, always offers the latest release. The stable channel offers a release that has proved itself. It is a second marketplace,
