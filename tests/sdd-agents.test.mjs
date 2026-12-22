@@ -110,6 +110,19 @@ describe('both examples together, through the command lines', () => {
   });
 });
 
+describe('the file name is the one of the agent, not of the brief', () => {
+  for (const [agent, pattern, next] of [
+    ['spec-creator', '- File `YYYY-MM-DD-<feature-slug>.md`', '- `Spec ID:'], ['implementation-planner', '- File: `docs/plans/NNN-<kebab-slug>.md`', '- `Status: draft`'],
+  ]) {
+    test(agent, () => {
+      const rule = text[agent].split(pattern)[1]?.split(next)[0].replace(/\s+/g, ' ');
+      assert.ok(rule, 'the pattern stands in the prompt');
+      assert.match(rule, /always gets this folder and this pattern\. .* take only the slug from it/);
+      assert.match(text[agent], /^\*\*Name:\*\* the brief asked for .* only the slug was taken/m);
+    });
+  }
+});
+
 describe('which skill for which file: the planner and scope.mjs', () => {
   const section = text['implementation-planner'].split('\n### Which skill for which file\n')[1].split(/\n## /)[0];
   const plain = (s) => s.replace(/`/g, '').replace(/\s+/g, ' ').trim();
@@ -140,6 +153,11 @@ describe('frontmatter', () => {
       'plan-verifier': ['Read', 'Glob', 'Grep'],
     };
     for (const a of AGENTS) assert.deepEqual(splitTools(field(a, 'tools').value), expected[a], a);
+  });
+  test('spec-creator starts first for new behaviour, but not when the user wants the change without a spec', () => {
+    const { value } = field('spec-creator', 'description');
+    assert.match(value, /^MUST BE USED as the first tool call for every request for new or changed behaviour/);
+    assert.match(value, /Not for [^.]*a change that the user explicitly asks to make right away without a spec/);
   });
   test('the hook knows exactly these agents', () => {
     const roles = /const ROLES = \{\n([\s\S]*?)\n\};/.exec(read('hooks/agent-guard.mjs'))[1];
