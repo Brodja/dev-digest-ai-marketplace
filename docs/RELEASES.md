@@ -92,7 +92,8 @@ Then run `/reload-plugins`, or start a new session.
 
 - **Nothing to migrate.** Specs and plans written with 1.0.0 are planned and run as before, although they have no table *Requirements coverage*.
 - **What a user notices:** a new spec has that table, and an approval given in advance does not cover a mandatory requirement that nobody can check. Then the
-  spec stays `draft`, and the answer says which requirement it is and what is missing.
+  spec stays `draft`, and the answer says which requirement it is and what is missing. Claude Code asks you before anybody but `spec-creator` takes that open
+  question out of the spec; in `claude -p`, where nobody can answer, the change is refused.
 - **Users of `stable`** keep 1.0.0 until the maintainer [moves the channel](#move-the-channel).
 - **Back to 1.0.0:** [the steps below](#going-back-to-100), while `stable` holds it. A spec with the new table also works there: 1.0.0 reads the same marker.
 

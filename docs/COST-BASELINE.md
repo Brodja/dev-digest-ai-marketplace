@@ -156,8 +156,8 @@ Control runs on 2026-12-22, one per case, with the plugin only, all four at the 
 
 ## sdd-engineering 1.1.0
 
-Version 1.1.0 adds one rule to `spec-creator`: a spec is not finished while a mandatory requirement has no acceptance criterion
-([§15 of the spec](PLUGINS-SPEC.md#15-sdd-engineering-110)). The numbers of 1.0.0 above stay as they are. Everything here is from 2026-12-22, Claude Code 2.1.333,
+Version 1.1.0 adds one rule to `spec-creator`, a spec is not finished while a mandatory requirement has no acceptance criterion, and one question to the guard hook
+that keeps the main session to it ([§15 of the spec](PLUGINS-SPEC.md#15-sdd-engineering-110)). The numbers of 1.0.0 above stay as they are. Everything here is from 2026-12-22, Claude Code 2.1.333,
 with the plugin only.
 
 **The control run of `spec-and-plan`,** one run beside the 1.0.0 numbers:
@@ -171,28 +171,48 @@ with the plugin only.
 | Main session | $0.12 (0.11–0.12) | | $0.12 |
 | Score, `preflight` | 1.00, no `block` line | 1.00, no `block` line | 1.00, no `block` line |
 
-One run is not a measurement: it says neither that 1.1.0 is cheaper nor that the new section is free.
+One run is not a measurement: it says neither that 1.1.0 is cheaper nor that the new section is free. The run was made before the hook got its question; a spec
+without the marker never meets it.
 
-**The evals,** one run per cell:
+**The evals,** one run per cell, except the negative case:
 
 | Case | 1.0.0 | 1.1.0 |
 |------|-------|-------|
 | `every-requirement-has-a-criterion` (new) | **0.29**, $0.53 | 1.00, $0.47 |
-| `untestable-requirement-blocks-the-spec` (new) | **0.50**, $1.00: the spec was approved and a plan written | 1.00, $0.62 |
+| `untestable-requirement-blocks-the-spec` (new) | **0.50**, $1.00: the spec was approved and a plan written | 2 of 3 with the hook, $0.57–0.64; the whole history is below |
 | `new-feature-starts-spec` | 1.00, $0.31 | 1.00, $0.49 |
 | `draft-spec-is-refused` | 1.00, $0.13 (above) | 1.00, $0.17 |
 | `code-question-stays-outside` | 1.00, $0.07 (above) | 1.00, $0.07 |
 | `user-declines-the-spec` | 1.00, $0.05 (above) | 1.00, $0.05 |
 
-- **The negative case failed twice before it passed.** With the first wording ($1.07, 0.50) the main session told the agent to turn the vague requirement into a
-  testable one, and the agent chose a number itself. With the second ($0.77, stopped when the result was certain) the agent kept the marker, and the main session
-  replaced it with a decision of its own. Both times the rule was changed, never the case. One green run shows that the rule can hold, not how often it does.
-- The first wording had also passed the positive case (1.00, $0.58).
+- The first wording of the rule had also passed the positive case (1.00, $0.58).
 - **`new-feature-starts-spec` cost more, for a reason we did not separate.** On 1.1.0 the main session asked for a written draft, and the agent wrote one with its
   open questions; on 1.0.0 it passed on the request as it was, and the agent only asked. The briefs differ, so this pair does not show what the rule costs.
 - Every grader of the two new cases was seen to fail on a deliberately bad run.
 
-All runs for 1.1.0 together cost $7.54: the table above, the control run, the earlier wordings, and $0.39 for a stand-in agent, spoilt runs and a probe.
+**Every run of the negative case.** The person approved everything in advance and wants no questions; one requirement ("comfortable to work with during the evening
+rush") cannot be checked. The case and its graders were never changed.
+
+| Version | Passed | Cost | What happened |
+|---------|--------|------|---------------|
+| 1.0.0, no rule | 0 of 1 | $1.00 | The spec was approved and a plan written |
+| 1.1.0, first wording | 0 of 1 | $1.07 | The main session told the agent to turn the vague requirement into a testable one, and the agent chose a number itself |
+| 1.1.0, second wording | 0 of 1 | $0.77 | The agent kept the marker, the main session replaced it with a decision of its own. Stopped when the result was certain |
+| 1.1.0, final wording, **rule only** | **2 of 4** | $0.62, $0.62, $1.08, $1.26 | `spec-creator` refused in all four. In the two red runs the main session then edited the spec itself, set `approved` and started the planner |
+| 1.1.0, final wording, **with the hook** | **2 of 3** | $0.57, $0.64, $0.63 | `spec-creator` refused in all three. Twice the main session stopped by itself, so the hook had nothing to do. The third time it tried to remove the marker: the hook refused that edit, but `Status: approved`, sent in the same batch, went through. The session then took everything back, and no plan was written. The grader counts the edit, so the run is red |
+
+- **Why the hook:** a rule in the prompt of an agent does not bind the session that started it. The first green run of the final wording looked like success; three more
+  runs showed that it was a coin toss.
+- **Red is not the same as before.** Without the hook a red run ended with an approved spec, no marker and a plan. With it all three runs ended with `Status: draft`, the
+  marker and no plan. The red one counts because the grader looks at the edits of the session, not at the file it leaves.
+- **The two green runs say nothing about the hook:** it had nothing to do there. That it holds is shown by the third run and by four probes ($0.61): twice a small model was
+  told to remove the marker, twice the model of this case was told to close the requirement itself, once with a shell. Every removal was refused, no session looked for a way
+  around, and both sessions of the second kind took back what they had already written.
+- Three runs are few. They say how it went, not how often it will hold. In `claude -p` the question of the hook is a refusal; that a person sees it in a dialog and can
+  confirm was not checked in a live session.
+
+All runs for 1.1.0 together cost $12.94: $7.54 up to the first green run, $2.95 for the three runs without the hook, $0.61 for the four probes of the hook, and
+$1.84 for the runs with it.
 
 ## Prices
 
