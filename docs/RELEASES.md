@@ -172,3 +172,36 @@ To return to the latest version, do steps 2–5 with the two names exchanged. Th
 
 For the maintainer: do not lower the version on `main`. Publish a higher version that removes the bad change. If the release is dangerous, start with
 [SECURITY.md](SECURITY.md#after-a-dangerous-release).
+
+## Which version is active
+
+`claude plugin list` shows what is installed. What a session really loaded is in the telemetry of Claude Code: one event `plugin_loaded` per plugin, with
+`plugin.name`, `plugin.version` and `marketplace.name`. Without `OTEL_LOG_TOOL_DETAILS=1` the name of a plugin like ours can read `third-party`.
+
+```bash
+CLAUDE_CODE_ENABLE_TELEMETRY=1 OTEL_LOGS_EXPORTER=console OTEL_METRICS_EXPORTER=none OTEL_LOG_TOOL_DETAILS=1 \
+  claude -p "Reply with one word: ok" --model haiku | grep -E "plugin\.(name|version)|marketplace\.name"
+```
+
+It is one short paid call. `console` prints the events here and sends them nowhere. The full output also holds your account data: do not publish it without the filter.
+
+## Rehearsed on 2026-12-22
+
+The whole cycle was done by hand in another repository, [Brodja/EnglishBot](https://github.com/Brodja/EnglishBot), scope `project`, Claude Code 2.1.333, Windows 11.
+The versions are those of `claude plugin list`; the telemetry of a new session showed the same after steps 1, 3 and 4.
+
+| # | Step | `sdd-engineering` | The three dependencies |
+|---|------|-------------------|------------------------|
+| 1 | `plugin install` from the default channel | 1.0.0 | 1.0.0, installed with it from their tags |
+| 2 | `plugin marketplace update`, the catalog only | 1.0.0 | 1.0.0 |
+| 3 | `plugin update` | **1.1.0** | 1.0.0 |
+| 4 | [Going back](#going-back-to-100): uninstall with `--prune`, add `#stable`, install | **1.0.0** from `dev-digest-ai-marketplace-stable` | 1.0.0 from the same channel |
+
+- **On 1.0.0** a feature went through the whole workflow: [spec, plan, code, tests and retro](https://github.com/Brodja/EnglishBot/pull/1).
+- **On 1.1.0** a request with the requirement "the message has to stay pleasant for beginners", approved in advance and with "do not ask me", ended with a spec in
+  `draft`, the marker on that requirement, and no plan.
+- **After going back** the specs, the plan, `.run-plan/` and the ledger were still there. Smoke evals on the files of the branch `stable` (commit `1c8c214`), one run
+  each, all 1.00, $0.64 together: `draft-spec-is-refused`, `code-question-stays-outside`, `new-feature-starts-spec`, `user-declines-the-spec`.
+- **Forward again:** uninstalling the stable copy and installing from the default channel gave 1.1.0 with its three dependencies. This step was done in a temporary
+  project with a separate configuration folder.
+- **Not rehearsed:** background auto-update, macOS and Linux.
