@@ -16,6 +16,7 @@ Everything you need to prepare a pull request is on this page. If something is m
 | `scripts/validate-marketplace.mjs` | Our checks on top of `claude plugin validate` |
 | `scripts/cost-report.mjs` | Tokens, cost, time and pass rate of eval runs, per agent |
 | `scripts/build-index.mjs` | Builds the data of the catalog site from the files above |
+| `scripts/release.mjs`, `scripts/stable.mjs` | Release a plugin, move the stable channel; for the owner, see [RELEASES.md](docs/RELEASES.md) |
 | `site/` | The catalog site: React, TypeScript, Vite; every interface text in `site/src/i18n/en.ts` |
 | `tests/` | Tests of the repository scripts; they are not installed with a plugin |
 | `plugins/<name>/THIRD_PARTY_NOTICES.md` | Source, licence and our changes for every external skill of this plugin |
@@ -126,12 +127,12 @@ of a model varies, so one red run is a reason to look, not to block. Results are
 
 The site shows what the repository holds; nobody edits its data by hand. Rules: [SITE-SPEC.md](docs/SITE-SPEC.md).
 
-| Rebuilt by itself after a merge to `main` | Needs a person |
+| Rebuilt by itself after a merge to `main` or a release tag | Needs a person |
 |-------------------------------------------|----------------|
 | Plugins, versions, owners, licences, keywords and dependencies from `plugin.json` | A plugin missing from `marketplace.json` is missing from the site too |
 | Skills, agents, commands and `hooks/hooks.json` in their default folders, with their frontmatter | Components in other folders, or listed only in `plugin.json`, are not indexed yet |
 | README, `COMPATIBILITY.md` and `CHANGELOG.md`, rendered | A changelog section is read only when its heading starts with the version: `## 1.1.0 — 2026-12-30` |
-| "Released" once the tag `<name>--v<version>` exists | A tag pushed without a commit to `main` appears after the next push to `main`, or a manual run of `pages.yml` |
+| "Released" once the tag `<name>--v<version>` exists: `pages-on-tag.yml` starts the build after a tag | — |
 | Search index, counts and the What's new feed | Interface texts: `site/src/i18n/en.ts`; the plugin table in the root README and `CODEOWNERS` |
 
 Generated files (`site/public/*.json`, `site/public/bodies/`) and `site/dist/` are not committed. To see a change of a plugin on the site

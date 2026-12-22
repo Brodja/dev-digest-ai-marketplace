@@ -4,7 +4,7 @@ A static catalog of this marketplace on GitHub Pages. It helps people find a plu
 and copy the install command. Installing stays in the CLI. This spec was written before the code and accepted on 2026-12-22.
 
 The **Status** columns say *Done* for what the first version contains, built and checked on 2026-12-22, and *Deferred* for what it
-leaves out. `pages.yml` is written but has not run yet: it runs after the merge to `main`.
+leaves out.
 
 ## 1. Scope
 
@@ -43,7 +43,7 @@ git tags <name>--v<version>      ┘                                          �
 | `#/plugin/<name>` | Plugin page (§6) | Done |
 | `#/artifact/<plugin>:<component>` | Page of a skill, agent, hook or command (§6) | Done |
 | `#/whats-new` | Every changelog entry, newest first, with its release status | Done |
-| `#/getting-started` | Add the marketplace, install, update, remove | Done |
+| `#/getting-started` | Add the marketplace, install, update, remove; the stable channel | Done |
 | Any other route | "Not found", with a link home | Done |
 | Dependency graph, curated collections, command palette | — | Deferred |
 
@@ -53,7 +53,8 @@ The id of a component is `<plugin>:<component>`, the name Claude Code itself use
 ## 4. Index
 
 **`index.json`** has four top-level fields: `schema` (1), `marketplace`, `plugins` and `artifacts`. `marketplace` holds the name, description and owner
-from `marketplace.json`, the repository URL from the root `package.json`, and the branch used for links (`main`).
+from `marketplace.json`, the repository URL from the root `package.json`, the branch used for links (`main`), and the commands that add the marketplace:
+`add` for the default channel, `stable` (with its catalog `name`) for the [stable one](RELEASES.md#stable-channel).
 
 | Plugin field | Source |
 |--------------|--------|
@@ -129,7 +130,8 @@ a folder of this repository are listed with their catalog fields only (Deferred:
 five, each with its summary.
 
 **Getting started** shows the commands built from the index: add the marketplace, install a plugin, the three update steps of
-[RELEASES.md](RELEASES.md), and remove. It links to RELEASES.md for going back to an earlier version.
+[RELEASES.md](RELEASES.md), and remove. A section of its own has the commands of the stable channel, in the order that also brings a user back from the latest
+version. It links to RELEASES.md for the details.
 
 ## 7. Markdown and links
 
@@ -162,12 +164,13 @@ npm --prefix site run preview       # serves site/dist/
 
 | Workflow | When | What |
 |----------|------|------|
-| `validate.yml` | Pull request, push to `main` | Unchanged. Its `npm test` also runs the tests of `build-index` |
+| `validate.yml` | Pull request, push to `main` or `stable` | The marketplace checks. Its `npm test` also runs the tests of `build-index` |
 | `site.yml`, job `site-build` | Pull request | `build:index`, `npm ci`, type check, site tests, `vite build`. No deploy |
 | `pages.yml` | Push to `main`, manual | The same build, then `configure-pages`, `upload-pages-artifact` and `deploy-pages` with minimal permissions |
+| `pages-on-tag.yml` | Push of a tag `*--v*` | Starts `pages.yml` on `main`; its only permission is `actions: write` |
 
-`pages.yml` checks out the full history so that the tags are present. A new tag appears on the site after the next push to `main`, or after a manual
-run. The repository setting **Pages → Source** must be "GitHub Actions".
+`pages.yml` checks out the full history so that the tags are present. The environment `github-pages` accepts deployments from `main` only, so a tag does not
+deploy by itself: `pages-on-tag.yml` starts the run on `main`. The repository setting **Pages → Source** must be "GitHub Actions".
 
 ## 10. Status
 
@@ -178,7 +181,7 @@ run. The repository setting **Pages → Source** must be "GitHub Actions".
 | Plugin, component, What's new, Getting started and Not found pages | Done |
 | Sanitised Markdown, GitHub links, in-page anchors, CSP | Done |
 | Dark and light themes, one strings file, keyboard support, responsive layout | Done |
-| `site.yml` and `pages.yml` | Done |
+| `site.yml`, `pages.yml` and `pages-on-tag.yml` | Done |
 | Dependency graph, collections, command palette, RSS or JSON feed | Deferred |
 | Mermaid diagrams, syntax highlighting | Deferred |
 | Components from `plugin.json` paths, MCP and LSP servers, output styles | Deferred: no plugin here uses them |

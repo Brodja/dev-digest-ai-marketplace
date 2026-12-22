@@ -38,11 +38,15 @@ Published versions stay on the machines of the users. Order matters: first stop 
    claude plugin disable <plugin>@dev-digest-ai-marketplace --scope project
    ```
 
+   Users of the stable channel need the same command with `@dev-digest-ai-marketplace-stable`.
+
 3. **Fix forward.** Publish a higher version, even if it only removes the dangerous part. Never move or delete a released tag: users who already have
    that version would not notice, and nobody could tell which contents they have.
 4. **If there is no quick fix,** remove the entry from the catalog and record it as `"renames": { "<plugin>": null }`. With
    `"forceRemoveDeletedPlugins": true` Claude Code also uninstalls the plugin. Both reach a user only after the catalog is updated on that machine.
-5. **Check the stable channel,** if it exists: does it contain the same problem?
+5. **Check the stable channel.** If it has the same problem, move it to a release without it, newer or older: `node scripts/stable.mjs <release tag> --push`. A bad
+   version of a dependency reaches its users even when the branch never had it, because ranges are resolved through tags: only a higher version replaces it. The
+   script does not publish a removed entry (step 4); make that one change on `stable` through a pull request.
 6. **Learn.** Add a check to the validator or an eval that would have caught it, and describe the incident in `CHANGELOG.md`.
 
 How users return to an earlier version: [RELEASES.md](RELEASES.md#going-back-to-100).
