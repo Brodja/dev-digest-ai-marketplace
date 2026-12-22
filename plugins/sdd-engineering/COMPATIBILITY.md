@@ -2,11 +2,11 @@
 
 | Requirement | Value |
 |-------------|-------|
-| Claude Code | Checked with 2.1.333. The minimum version is not established; see below what the documentation states |
+| Claude Code | Checked with 2.1.333. The minimum version was not established; see below what the documentation states |
 | Node.js | 20 or later, for the hook and the scripts. The scripts are checked with 20.19 and 24.19, the live run with 24.19 |
 | git | Required by the scripts. Checked with 2.52 |
 | bash | For `append-insight.sh`; on Windows the one of Git for Windows |
-| Operating system | Checked on Windows 11. The tests also run on Linux in CI. macOS is not checked |
+| Operating system | Checked on Windows 11. The tests also run on Linux in CI. macOS was not checked |
 | Package managers | npm, yarn and pnpm by lockfile. Checked with a real pnpm 10.33 and npm 11.17; yarn only with a stand-in |
 | Test runners | Vitest and Jest failure by failure, others by exit code. Checked with a real Vitest 4.1 and Jest 29 |
 | Type check | Checked with a real TypeScript 7.0 and 5.5 |
@@ -20,28 +20,27 @@ of their frontmatter:
 | Check | Result |
 |-------|--------|
 | Installing `sdd-engineering` | Its three dependencies came with it |
-| `--agent sdd-engineering:implementation-planner` | It loaded its nine skills with the Skill tool before anything else. Changed since then: see the evals below |
 | `agent_type` in the hook | `sdd-engineering:<name>` for our agents, as a subagent and with `--agent`; none in the main session |
 | The guard | Blocked `git stash` of `implementer`, three calls of `spec-creator` (a file outside `docs/specs/`, `docs/specs/README.md`, the `Explore` agent); let `general-purpose` and `research-tools:researcher` through |
 | A subagent reads a reference file of a skill in the plugin cache | Refused without a rule; allowed with `Read(~/.claude/plugins/cache/dev-digest-ai-marketplace/**)` |
 | The whole workflow | spec-creator → approval → implementation-planner → approval → `/sdd-engineering:run-plan` → `/sdd-engineering:workflow-retro`, in sessions without a terminal (`claude -p`) |
 | A request that is not about a feature ("explain this file", "run the tests") | No agent and no skill of this plugin started |
 
-On 2026-12-22, with `claude plugin eval`, which loads the plugins from the folder, not from an installation:
+`implementation-planner` changed after these checks: it now chooses its skills itself. That version was checked on 2026-12-22 with
+`claude plugin eval`, which loads the plugins from the folder, not from an installation:
 
 | Check | Result |
 |-------|--------|
-| The five evals of this plugin | Passed. The fixed scenario passed 3 of 3 times with the planner that chooses its skills itself, and once after the last change of both agents |
+| The five evals of this plugin | Passed. The fixed scenario passed 3 of 3 times, and once more after the last change of both planning agents |
 | `implementation-planner` as a subagent in a NestJS project with zod | Read `package.json`, then loaded `onion-architecture`, `zod` and `security` with the Skill tool, 4 of 4 times |
 | Every plan of the scenario | Accepted by the preflight of `run-plan` |
 
-Not checked: `implementation-planner` with `--agent` since it chooses its skills itself, macOS and Linux with real agents, yarn, a workspace with several
-packages in a live run, multi-agent mode with real agents, integration tests,
-`run-plan` with `claude --plugin-dir` instead of an installation.
+Not checked: this version of `implementation-planner` with `claude --agent`, macOS and Linux with real agents, yarn, a workspace with several packages in a
+live run, multi-agent mode with real agents, integration tests, `run-plan` with `claude --plugin-dir` instead of an installation.
 
 ## Versions in the documentation
 
-The documentation of Claude Code states a minimum version for these features that the plugin uses:
+The documentation of Claude Code, read on 2026-12-21, states a minimum version for these features that the plugin uses:
 
 | Feature | Version | Source |
 |---------|---------|--------|

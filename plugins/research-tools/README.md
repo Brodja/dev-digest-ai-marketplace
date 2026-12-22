@@ -2,7 +2,7 @@
 
 A read-only agent that answers one concrete question about the repository or the public web and returns a report with evidence.
 
-> **Status: in development, not released.** The agent is here and can be tried from a clone of the repository; there is no version tag yet. One eval is in `evals/`. [How to run them](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/CONTRIBUTING.md#evals).
+> **Status: released.** Versions and what changed in each: [CHANGELOG.md](CHANGELOG.md). One eval is in `evals/`. [How to run it](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/CONTRIBUTING.md#evals).
 
 ## What it does
 
@@ -16,14 +16,13 @@ If the question is too vague, it returns up to four clarifying questions instead
 
 ## Install
 
-After the release:
-
 ```bash
 claude plugin marketplace add Brodja/dev-digest-ai-marketplace
 claude plugin install research-tools@dev-digest-ai-marketplace --scope project
 ```
 
-Before the release, from a clone: `claude --plugin-dir ./plugins/research-tools`.
+The stable channel offers a release that has proved itself, not always the latest: [how to use it](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/docs/RELEASES.md#stable-channel).
+To try the plugin from a clone of the repository: `claude --plugin-dir ./plugins/research-tools`.
 
 ## Examples
 

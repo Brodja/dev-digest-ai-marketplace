@@ -2,7 +2,7 @@
 
 One source of engineering rules for people and agents: ten skills about architecture layers, a TypeScript stack, tests, security and diagrams.
 
-> **Status: in development, not released.** The skills are here and can be tried from a clone of the repository; there is no version tag yet. Two evals are in `evals/`. [How to run them](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/CONTRIBUTING.md#evals).
+> **Status: released.** Versions and what changed in each: [CHANGELOG.md](CHANGELOG.md). Two evals are in `evals/`. [How to run them](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/CONTRIBUTING.md#evals).
 
 ## Skills
 
@@ -25,14 +25,13 @@ Licences, copyright holders and every change we made to other people's text: [TH
 
 ## Install
 
-After the release:
-
 ```bash
 claude plugin marketplace add Brodja/dev-digest-ai-marketplace
 claude plugin install engineering-standards@dev-digest-ai-marketplace --scope project
 ```
 
-Before the release, from a clone: `claude --plugin-dir ./plugins/engineering-standards`.
+The stable channel offers a release that has proved itself, not always the latest: [how to use it](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/docs/RELEASES.md#stable-channel).
+To try the plugin from a clone of the repository: `claude --plugin-dir ./plugins/engineering-standards`.
 
 ## Examples
 

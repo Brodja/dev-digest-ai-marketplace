@@ -3,9 +3,8 @@
 Takes a feature from a spec to reviewed code: spec → plan → implementation → tests → review → retrospective. You approve the spec and the plan; the
 agents do the rest and stop for you at the checkpoints.
 
-> **Status: in development, not released.** The agents, skills, scripts and the guard hook are here and can be tried from a clone of the
-> repository; there is no version tag yet. Five evals are in `evals/`. [How to run them](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/CONTRIBUTING.md#evals).
-> A spec and a plan for one small endpoint cost about $1.06 by list prices ([measurement](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/docs/COST-BASELINE.md)).
+> **Status: released.** Versions and what changed in each: [CHANGELOG.md](CHANGELOG.md). Five evals are in `evals/`. [How to run them](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/CONTRIBUTING.md#evals).
+> A spec and a plan for one small endpoint cost about $1.06 by the list prices of 2026-12-22 ([measurement](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/docs/COST-BASELINE.md)).
 
 ## How it works
 
@@ -42,15 +41,16 @@ conversation, or you edit the line yourself. `run-plan` and `workflow-retro` sta
 
 ## Install
 
-After the release:
-
 ```bash
 claude plugin marketplace add Brodja/dev-digest-ai-marketplace
 claude plugin install sdd-engineering@dev-digest-ai-marketplace --scope project
 ```
 
-This also installs `engineering-standards`, `research-tools` and `architecture-review`. Before the release, from a clone: `claude --plugin-dir ./plugins`. Then the
-skills' reference files are not copied for the agents (`refs skipped` in preflight), and the agents work from the text of the skills.
+This also installs `engineering-standards`, `research-tools` and `architecture-review`. The stable channel offers a release that has proved itself, not always
+the latest: [how to use it](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/docs/RELEASES.md#stable-channel).
+
+To try the plugins from a clone of the repository: `claude --plugin-dir ./plugins`. Then the skills' reference files are not copied for the agents
+(`refs skipped` in preflight), and the agents work from the text of the skills.
 
 ## Examples
 
@@ -107,7 +107,8 @@ start `research-tools:researcher` and no other agent.
 
 ## The guard hook
 
-`hooks/hooks.json` starts `hooks/agent-guard.mjs` before every Write, Edit, Bash, Agent and Skill call, in every session, while the plugin is enabled.
+`hooks/hooks.json` starts `hooks/agent-guard.mjs` before every Write, Edit, NotebookEdit, Bash, Agent and Skill call, in every session, while the plugin is
+enabled.
 
 - For the main session and for any agent that is not one of the five above it does nothing: exit 0, no output. That costs one short `node` start per call.
 - For our agents it applies the table above. For `implementer` and `test-writer` it also blocks git commands that change history, the branch or the working tree
@@ -152,8 +153,8 @@ allow it. Optional rules for `.claude/settings.json` of the project:
 }
 ```
 
-The first rule lets the agents read the skills' files without asking. The second lets them run the scripts of this plugin, which only read, run the checks of your
-project and write to `.run-plan/`. test-writer also runs one test file with the test script of your project (`npm test -- <file>`, `npx jest <file>`): add those
+The first rule lets the agents read the skills' files without asking; with the stable channel the folder is `dev-digest-ai-marketplace-stable`. The second lets
+them run the scripts of this plugin, which only read, run the checks of your project and write to `.run-plan/`. test-writer also runs one test file with the test script of your project (`npm test -- <file>`, `npx jest <file>`): add those
 commands, and the type check, if they should run without a question too. Both rules and these commands were checked in a live run.
 
 ## Requirements
