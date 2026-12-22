@@ -9,7 +9,7 @@ import { githubUrl } from '../lib/links.ts';
 export function GettingStartedPage() {
   const { index, plugins, stats, repo } = useCatalog();
   const market = index.marketplace.name;
-  const add = index.marketplace.add;
+  const { add, stable } = index.marketplace;
   // The plugin with the most dependencies brings the most with it; the reader can pick another.
   const first = [...index.plugins].sort((a, b) => b.dependencies.length - a.dependencies.length)[0];
   const [chosen, setChosen] = useState(first?.name ?? '');
@@ -78,6 +78,18 @@ export function GettingStartedPage() {
           </li>
         )}
       </ol>
+
+      {stable && plugin && (
+        <section className="section" aria-labelledby="start-stable">
+          <h2 id="start-stable">{en.start.stable}</h2>
+          <p>{en.start.stableText}</p>
+          <p>{en.start.stableOrder}</p>
+          <CopyCommand command={commands.uninstall(plugin.name, market)} label={en.start.stableUninstall} />
+          <CopyCommand command={stable.add} label={en.start.stableAdd} />
+          <CopyCommand command={commands.install(plugin.name, stable.name)} label={en.start.stableInstall} />
+          <CopyCommand command={commands.reload()} label={en.start.updateSession} />
+        </section>
+      )}
 
       {releasesDoc && <p>{en.start.more} <ExternalLink href={releasesDoc}>{en.start.releasesDoc}</ExternalLink>.</p>}
     </>

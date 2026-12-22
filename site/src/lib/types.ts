@@ -23,6 +23,8 @@ export interface Marketplace {
   repository: string | null;
   branch: string;
   add: Commands | null;
+  /** the stable channel: a second catalog, on the branch `stable` */
+  stable: { name: string; add: string } | null;
 }
 
 export interface Dependency {

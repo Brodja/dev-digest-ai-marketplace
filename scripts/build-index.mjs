@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { frontmatter, satisfies, splitTools } from './validate-marketplace.mjs';
+import { frontmatter, satisfies, splitTools, STABLE_BRANCH, stableName } from './validate-marketplace.mjs';
 
 export const SCHEMA = 1;
 const BRANCH = 'main';
@@ -384,6 +384,7 @@ export function buildIndex(root) {
       repository: repository?.url ?? null,
       branch: BRANCH,
       add: repository ? { cli: `claude plugin marketplace add ${repository.slug}`, session: `/plugin marketplace add ${repository.slug}` } : null,
+      stable: repository && market ? { name: stableName(market), add: `claude plugin marketplace add ${repository.slug}#${STABLE_BRANCH}` } : null,
     },
     plugins,
     artifacts,

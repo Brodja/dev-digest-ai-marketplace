@@ -114,6 +114,7 @@ describe('plugins', () => {
     const m = build().index.marketplace;
     assert.equal(m.repository, 'https://github.com/owner/market');
     assert.deepEqual(m.add, { cli: 'claude plugin marketplace add owner/market', session: '/plugin marketplace add owner/market' });
+    assert.deepEqual(m.stable, { name: 'sample-market-stable', add: 'claude plugin marketplace add owner/market#stable' });
   });
 
   it('lists a plugin whose source is outside the repository with its catalog fields only', () => {

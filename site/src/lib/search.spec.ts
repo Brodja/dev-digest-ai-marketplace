@@ -18,7 +18,7 @@ const artifact = (plugin: string, name: string, kind: Artifact['kind'], descript
 
 const fixture: CatalogIndex = {
   schema: 1,
-  marketplace: { name: 'm', description: '', owner: null, repository: null, branch: 'main', add: null },
+  marketplace: { name: 'm', description: '', owner: null, repository: null, branch: 'main', add: null, stable: null },
   plugins: [
     plugin('standards', 'Shared engineering skills.', 'Skills about Zod and Fastify.', ['skills', 'typescript']),
     plugin('research', 'A read-only research agent.', 'Answers one question with evidence.'),
