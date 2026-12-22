@@ -2,7 +2,7 @@
 
 A read-only agent that reviews the added lines of a change set: direction of dependencies, contracts, coupling, library types that leak across a boundary, and the rules in your own architecture documents.
 
-> **Status: in development, not released.** The agent is here and can be tried from a clone of the repository; there is no version tag yet. Evals are planned.
+> **Status: in development, not released.** The agent is here and can be tried from a clone of the repository; there is no version tag yet. Three evals are in `evals/`. [How to run them](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/CONTRIBUTING.md#evals).
 
 ## What it does
 

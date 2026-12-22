@@ -4,7 +4,8 @@ Takes a feature from a spec to reviewed code: spec → plan → implementation �
 agents do the rest and stop for you at the checkpoints.
 
 > **Status: in development, not released.** The agents, skills, scripts and the guard hook are here and can be tried from a clone of the
-> repository; there is no version tag yet. Evals are planned.
+> repository; there is no version tag yet. Four evals are in `evals/`. [How to run them](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/CONTRIBUTING.md#evals).
+> A spec and a plan for one small endpoint cost about $1.06 by list prices ([measurement](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/docs/COST-BASELINE.md)).
 
 ## How it works
 

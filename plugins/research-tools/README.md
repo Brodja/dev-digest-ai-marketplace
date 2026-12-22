@@ -2,7 +2,7 @@
 
 A read-only agent that answers one concrete question about the repository or the public web and returns a report with evidence.
 
-> **Status: in development, not released.** The agent is here and can be tried from a clone of the repository; there is no version tag yet.
+> **Status: in development, not released.** The agent is here and can be tried from a clone of the repository; there is no version tag yet. One eval is in `evals/`. [How to run them](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/CONTRIBUTING.md#evals).
 
 ## What it does
 

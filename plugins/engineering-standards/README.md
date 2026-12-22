@@ -2,7 +2,7 @@
 
 One source of engineering rules for people and agents: ten skills about architecture layers, a TypeScript stack, tests, security and diagrams.
 
-> **Status: in development, not released.** The skills are here and can be tried from a clone of the repository; there is no version tag yet.
+> **Status: in development, not released.** The skills are here and can be tried from a clone of the repository; there is no version tag yet. Two evals are in `evals/`. [How to run them](https://github.com/Brodja/dev-digest-ai-marketplace/blob/main/CONTRIBUTING.md#evals).
 
 ## Skills
 

@@ -47,6 +47,8 @@ Agents cannot read plugin files silently: the plugin folder is outside the proje
 - Preload a skill with `skills:` and its full name. A name that does not exist is skipped with only a debug-log warning (*probed*).
 - Preloading works when the agent runs as a subagent, not when the session is started with `--agent` (*probed*). An agent used both ways also needs
   the `Skill` tool and a first step that loads the listed skills if their text is missing.
+- Preload only what the agent needs every time. When the project decides which rules apply, let the agent read `package.json` first and load the skills
+  with the `Skill` tool, as `implementation-planner` does.
 - Call another agent by its full name, for example `Agent(<plugin>:<agent>)`.
 
 ## Skills
@@ -80,5 +82,17 @@ Describe what is there now. If something is planned, call it planned.
 
 ## Evals
 
-`claude plugin validate` checks the form, `claude plugin eval` checks the behaviour. Every agent or skill that starts by itself needs one prompt where
-it should start and one where it should not. Evals make paid model calls, so CI does not run them.
+`claude plugin validate` checks the form, `claude plugin eval` checks the behaviour. How to run them and what they cost:
+[CONTRIBUTING.md](../CONTRIBUTING.md#evals). Evals make paid model calls, so CI does not run them.
+
+- Every agent or skill that starts by itself needs one prompt where it should start and one where it should not. Write the prompt as a person would,
+  without the name of the agent. The negative case uses `max: 0` with `arm: both`.
+- Prefer graders that cannot argue: `regex`, `file_exists`, `tool_used`. Use an `llm` judge only for a short final answer.
+- See every grader fail once on a deliberately bad output before you trust it. A judge of words also needs the wording of the main session, which
+  retells the report of an agent (*probed*: a finding came back as "found two problems", without its number and severity mark).
+- An agent does not start → correct its `description`, not the grader. Then try the new text on a request that is not in the evals: a description that
+  quotes the prompt passes the case and nothing else (*probed*).
+- List every plugin the case needs under `plugins:`, dependencies too, and pin `model`. Put fixture projects under `evals/fixtures/`; their tests are named
+  `*.spec.ts`, because `npm test` runs every `*.test.*` file of this repository. Cases get no shell: on Windows evals have none.
+- `spec-and-plan` of `sdd-engineering` is the fixed scenario for cost. Do not change it, or the numbers in [COST-BASELINE.md](COST-BASELINE.md) can no longer be
+  compared.

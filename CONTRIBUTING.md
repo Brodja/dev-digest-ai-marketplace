@@ -14,6 +14,7 @@ Everything you need to prepare a pull request is on this page. If something is m
 | `plugins/<name>/evals/<case>/` | Behaviour tests for `claude plugin eval` |
 | `plugins/<name>/README.md`, `CHANGELOG.md`, `COMPATIBILITY.md` | Required documents of every plugin |
 | `scripts/validate-marketplace.mjs` | Our checks on top of `claude plugin validate` |
+| `scripts/cost-report.mjs` | Tokens, cost, time and pass rate of eval runs, per agent |
 | `scripts/build-index.mjs` | Builds the data of the catalog site from the files above |
 | `site/` | The catalog site: React, TypeScript, Vite; every interface text in `site/src/i18n/en.ts` |
 | `tests/` | Tests of the repository scripts; they are not installed with a plugin |
@@ -94,6 +95,33 @@ file:line — what is wrong — how to fix it [check number]
 The numbers are explained in [PLUGINS-SPEC.md](docs/PLUGINS-SPEC.md#11-our-validator). When you add a rule to the validator, add one valid and one
 broken example to `tests/validate-marketplace.test.mjs`.
 
+## Evals
+
+Evals start real sessions with paid model calls and check what the agents and skills do. Run those of a plugin after you change its agents, skills or
+descriptions, from the root of the repository:
+
+```bash
+claude plugin eval ./plugins --eval-dir research-tools/evals --trust-plugin --scaffold --max-cost-usd 2 --no-publish --allow-tools Write Edit
+```
+
+- **The target is `./plugins`, not one plugin.** The cases load the plugins they depend on, and Claude Code refuses a folder outside the target.
+- `--scaffold` copies the fixture project into the empty workspace. `--allow-tools Write Edit` lets a case write files there; keep it last.
+- While you write a case, add `--runs 1 --ablation none --case <name>`. Without them every case runs three times with the plugin and three times without
+  it, and the report shows the difference.
+- Add `--keep-temp --output-dir <folder outside the repository>` when you want tokens per agent, then run `node scripts/cost-report.mjs <that folder>`.
+  The kept folders `claude-eval-*` in the temporary folder of your system hold full transcripts: delete them afterwards and never commit them.
+- Agents run on the models of their frontmatter, also when a case only checks who gets the request; `CLAUDE_CODE_SUBAGENT_MODEL` had no effect here.
+
+| What | Estimated cost |
+|------|----------------|
+| All cases except the cost scenario, one run each, with the plugin | about $1 |
+| The same, with and without the plugin | about $1.60 |
+| The cost scenario `spec-and-plan`, one run | about $1.10 |
+
+**Why CI does not run them:** they need a Claude account and cost money for every push; a pull request from a fork must not get that access; and the answer
+of a model varies, so one red run is a reason to look, not to block. Results are ignored by git (`evals/results/`). The measured numbers are in
+[COST-BASELINE.md](docs/COST-BASELINE.md), the rules for writing a case in [PLUGIN-GUIDELINES.md](docs/PLUGIN-GUIDELINES.md#evals).
+
 ## The catalog site
 
 The site shows what the repository holds; nobody edits its data by hand. Rules: [SITE-SPEC.md](docs/SITE-SPEC.md).
@@ -121,6 +149,7 @@ of the interface in `en.ts`, and pass every Markdown through `site/src/lib/markd
 
 - [ ] One purpose per pull request; the description says what changes for the user
 - [ ] All [checks](#checks) pass, and I tried the change in a session
+- [ ] I ran the [evals](#evals) of every plugin whose agents, skills or descriptions changed, and give the result
 - [ ] Version and `CHANGELOG.md` are updated if the plugin was already released
 - [ ] README, `COMPATIBILITY.md` and dependencies match the behaviour
 - [ ] New tools, hooks or network access are named in the description, with the reason

@@ -18,12 +18,12 @@ Users receive a change only when the version changes. A released version is froz
 
 `sdd-engineering` 1.0.0 is tagged after these steps, in this order:
 
-1. transfer of the components without optimisation, as one commit that serves as the cost baseline;
+1. transfer of the components without optimisation, and a commit that serves as the cost baseline;
 2. one optimisation, measured on the same evals;
 3. quality gate: the evals pass and nothing critical got worse;
 4. the tag.
 
-The results will be in a cost baseline document (planned).
+Steps 1–3 are done; the numbers and the verdict of the gate are in [COST-BASELINE.md](COST-BASELINE.md). The tag is not set yet.
 
 ## Release order
 
@@ -33,8 +33,9 @@ Only plugins that changed get a new version and a tag.
 
 For each plugin:
 
-1. Raise the version, replace "unreleased" in `CHANGELOG.md` with the date, open a pull request, merge it.
-2. On an up-to-date `main` with a clean tree and green CI:
+1. Run the [evals](../CONTRIBUTING.md#evals) of the plugin: CI does not run them. Every case must pass; a red one is fixed or explained in the pull request.
+2. Raise the version, replace "unreleased" in `CHANGELOG.md` with the date, open a pull request, merge it.
+3. On an up-to-date `main` with a clean tree and green CI:
 
    ```bash
    cd plugins/<name>
@@ -44,7 +45,7 @@ For each plugin:
 
    This creates `<name>--v<version>`, with **two** hyphens before `v`. A range is resolved only through tags of this form; with one hyphen the tag is
    ignored.
-3. Check a clean installation in another project. No entry may have `errors`:
+4. Check a clean installation in another project. No entry may have `errors`:
 
    ```bash
    claude plugin install sdd-engineering@dev-digest-ai-marketplace --scope project

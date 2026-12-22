@@ -4,12 +4,12 @@ A marketplace of Claude Code plugins for spec-driven development. **Status: in d
 
 | Plugin | Purpose | Depends on | Status |
 |--------|---------|------------|--------|
-| [`engineering-standards`](plugins/engineering-standards/README.md) | Ten shared engineering skills | — | Contents ready, not released |
-| [`research-tools`](plugins/research-tools/README.md) | A read-only research agent | — | Contents ready, not released |
-| [`architecture-review`](plugins/architecture-review/README.md) | A read-only architecture reviewer | `engineering-standards` | Agent ready, evals planned, not released |
-| [`sdd-engineering`](plugins/sdd-engineering/README.md) | The workflow: spec → plan → code → tests → review → retrospective | `engineering-standards`, `research-tools`, `architecture-review` | Agents, skills, scripts and guard hook ready, evals planned, not released |
+| [`engineering-standards`](plugins/engineering-standards/README.md) | Ten shared engineering skills | — | Contents and evals ready, not released |
+| [`research-tools`](plugins/research-tools/README.md) | A read-only research agent | — | Contents and evals ready, not released |
+| [`architecture-review`](plugins/architecture-review/README.md) | A read-only architecture reviewer | `engineering-standards` | Agent and evals ready, not released |
+| [`sdd-engineering`](plugins/sdd-engineering/README.md) | The workflow: spec → plan → code → tests → review → retrospective | `engineering-standards`, `research-tools`, `architecture-review` | Agents, skills, scripts, guard hook and evals ready, not released |
 
-"Contents ready" means that you can try the plugin from a clone, as shown [below](#work-on-the-plugins). The components are extracted from the [DevDigest](https://github.com/Brodja/dev-digest) project and made independent of it.
+"Ready" means that you can try the plugin from a clone, as shown [below](#work-on-the-plugins). The components are extracted from the [DevDigest](https://github.com/Brodja/dev-digest) project and made independent of it.
 
 **Catalog:** <https://brodja.github.io/dev-digest-ai-marketplace/>. There you can search every plugin, skill, agent and hook, read their documents, check
 the dependencies and copy the install commands. The site goes live after the first deployment from `main` ([how it works](docs/SITE-SPEC.md)).
@@ -36,7 +36,8 @@ claude plugin validate . --strict
 claude --plugin-dir ./plugins
 ```
 
-The last command starts a session with all four plugins loaded from this folder.
+The last command starts a session with all four plugins loaded from this folder. Behaviour tests with paid model calls are described in
+[CONTRIBUTING.md](CONTRIBUTING.md#evals).
 
 ## Work on the catalog site
 
@@ -60,12 +61,13 @@ Run `npm run build:index` again after you change a plugin. The pages and the sea
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to prepare a pull request |
 | [docs/PLUGIN-GUIDELINES.md](docs/PLUGIN-GUIDELINES.md) | How to write a plugin, an agent, a skill or a hook here |
 | [docs/RELEASES.md](docs/RELEASES.md) | Versions, tags, updates and going back |
+| [docs/COST-BASELINE.md](docs/COST-BASELINE.md) | What the evals and one workflow cost, before and after the first optimisation |
 | [docs/SECURITY.md](docs/SECURITY.md) | What is not allowed, and what to do after a dangerous release |
 | [docs/PLUGINS-SPEC.md](docs/PLUGINS-SPEC.md) | What goes into each plugin and why |
 | [docs/DEPENDENCY-GRAPH.md](docs/DEPENDENCY-GRAPH.md) | Who depends on whom, and the release order |
 | [docs/SITE-SPEC.md](docs/SITE-SPEC.md) | What the catalog site shows, where its data comes from, and what is left for later |
 
-Planned, not here yet: a cost baseline, release scripts, the `stable` channel.
+Planned, not here yet: release scripts, the `stable` channel.
 
 ## Licence
 
