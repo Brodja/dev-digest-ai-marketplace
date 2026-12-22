@@ -3,7 +3,7 @@ name: validate
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, stable] # stable: the released files with another catalog name, see docs/RELEASES.md
 
 permissions:
   contents: read

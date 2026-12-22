@@ -1,0 +1,21 @@
+name: pages-on-tag
+
+# The site shows a plugin as released once its tag exists, so it is rebuilt after a release tag. The environment github-pages
+# accepts deployments from main only, and a run started by a tag is not on main: this job starts pages.yml there.
+on:
+  push:
+    tags: ['*--v*']
+
+permissions: {}
+
+jobs:
+  start-pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # to start a workflow; nothing is checked out here
+    steps:
+      - name: Start pages.yml on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"
