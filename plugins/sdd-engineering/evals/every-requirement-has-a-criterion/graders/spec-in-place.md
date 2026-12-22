@@ -1,0 +1,4 @@
+---
+type: file_exists
+path: "docs/specs/????-??-??-renew-loan.md"
+---
