@@ -40,7 +40,7 @@ For 1.1.0 `spec-creator` changed, and the guard hook got one question. Checked o
 | Check | Result |
 |-------|--------|
 | Six of the seven evals of this plugin | Passed with the released text of the agent, before the hook got its question |
-| `untestable-requirement-blocks-the-spec` | With the hook 2 of 3 by its graders. All three ended with `Status: draft`, the marker and no plan; in the red one the session had set `approved` for a moment and took it back after the hook refused to let the marker go. Without the hook only 2 of 4: the main session closed the question itself |
+| `untestable-requirement-blocks-the-spec` | With the hook all five runs ended with `Status: draft`, the marker and no plan. By the graders 2 of 3, then 2 of 2 after two of them were replaced by one: they had failed a run in which the session set `approved` for a moment and took it back when the hook kept the marker. Without the hook only 2 of 4: the main session closed the question itself |
 | The question of the hook in `claude -p` | The change was refused and Claude got the reason, with `Edit` allowed by a rule and with `acceptEdits`; another edit of the same file went through |
 | The same two new evals on 1.0.0 | Both failed, so they do check the new rule |
 | A spec with the new table, fully covered | Planned; the preflight of `run-plan` accepted the plan |
